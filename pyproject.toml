@@ -1,0 +1,38 @@
+[project]
+name = "construction-safety-rag"
+version = "0.1.0"
+description = "A question-answering assistant over the US construction safety rules (OSHA, 29 CFR Part 1926), with citations and evaluation."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+# `uv run csrag ...` runs the main() function of the cli module.
+[project.scripts]
+csrag = "construction_safety_rag.cli:main"
+
+# Tools for development only: they are not installed for someone who just uses the program.
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# E, F: the usual errors; I: import order; B: likely bugs; UP: use the modern syntax.
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

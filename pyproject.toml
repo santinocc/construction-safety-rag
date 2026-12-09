@@ -5,7 +5,9 @@ description = "A question-answering assistant over the US construction safety ru
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "httpx==0.28.1",
+]
 
 # `uv run csrag ...` runs the main() function of the cli module.
 [project.scripts]

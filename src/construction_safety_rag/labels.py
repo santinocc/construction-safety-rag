@@ -19,3 +19,28 @@ def leading_labels(text: str) -> tuple[list[str], str]:
     if match is None:
         return [], text
     return _ONE_LABEL.findall(match.group(1)), text[match.end() :]
+
+
+# How far from the labels a title can reach, in characters, before the next label comes.
+TITLE_WINDOW = 60
+
+
+def all_labels(text: str, heading_length: int = 0) -> list[str]:
+    """Every label a paragraph starts with, also those that come after a title.
+
+    "(2) Leading edges. (i) Each employee" has two labels, (2) and (i): the second follows the
+    title "Leading edges." The title can be at most TITLE_WINDOW characters long, plus
+    `heading_length` for a heading in italics that the caller measured. A label after a longer
+    stretch of text is not counted: "listed in paragraph 2.(w) of appendix A" has no label (w).
+    Only a period or a dash can end a title.
+    """
+    labels, rest = leading_labels(text)
+    window = TITLE_WINDOW + heading_length
+    title = re.compile(rf".{{1,{window}}}?[.—]\s*(?=\([A-Za-z0-9]{{1,4}}\))")
+    while labels:
+        match = title.match(rest)
+        if match is None:
+            break
+        more, rest = leading_labels(rest[match.end() :])
+        labels += more
+    return labels

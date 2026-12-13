@@ -1,0 +1,117 @@
+"""Talking to the language model.
+
+The rest of the program only knows the `LLM` interface: give it a system message, a user message
+and the JSON schema the answer must follow, and get the answer's text back. `GroqClient` is the
+one real implementation; the tests use a fake one, so they never call the network or need a key.
+"""
+
+import os
+import time
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol
+
+import httpx
+
+API_URL = "https://api.groq.com/openai/v1/chat/completions"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+# The limit counts the model's reasoning tokens as well as the answer's.
+MAX_COMPLETION_TOKENS = 1500
+MAX_RETRIES = 3  # how many times a "too many requests" answer is retried
+MAX_WAIT = 60.0  # the longest we wait for a retry, in seconds; longer waits become an error
+DEFAULT_WAIT = 5.0  # used when Groq does not say how long to wait
+
+
+class LLMError(Exception):
+    """Something went wrong talking to the model. The message is safe to show to the user."""
+
+
+class LLM(Protocol):
+    def complete(self, system: str, user: str, schema: Mapping[str, Any]) -> str:
+        """Returns the text of the model's answer, which follows `schema`."""
+        ...
+
+
+def _wait_seconds(response: httpx.Response) -> float:
+    try:
+        return float(response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return DEFAULT_WAIT
+
+
+def _error_message(response: httpx.Response) -> str:
+    """The message Groq sent with an error, or a short description when there is none."""
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return "no details"
+    return str(message)[:300]
+
+
+class GroqClient:
+    """Asks a model on Groq, with the key sent in a header and never written anywhere else."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEFAULT_MODEL,
+        client: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.client = client or httpx.Client(timeout=60.0)
+        self.sleep = sleep
+
+    def complete(self, system: str, user: str, schema: Mapping[str, Any]) -> str:
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0,
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
+            "reasoning_effort": "low",
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "strict": True, "schema": dict(schema)},
+            },
+        }
+        response = self._post(body)
+        try:
+            choice = response.json()["choices"][0]
+            content = choice["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            raise LLMError("Groq sent an answer in a shape we do not know") from error
+        if choice.get("finish_reason") == "length":
+            raise LLMError("the answer was cut off: it used all the tokens it was allowed")
+        if not content:
+            raise LLMError("Groq sent an empty answer")
+        return str(content)
+
+    def _post(self, body: dict[str, Any]) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = self.client.post(API_URL, json=body, headers=headers)
+            except httpx.HTTPError as error:
+                raise LLMError(f"could not reach Groq: {type(error).__name__}") from error
+            if response.status_code != 429:
+                break
+            wait = _wait_seconds(response)
+            if wait > MAX_WAIT or attempt == MAX_RETRIES:
+                raise LLMError(f"Groq's rate limit is reached: try again in {wait:.0f} seconds")
+            self.sleep(wait)
+        if response.status_code == 401:
+            raise LLMError("Groq refused the key (401): it may be wrong or expired")
+        if response.status_code >= 400:
+            raise LLMError(f"Groq answered {response.status_code}: {_error_message(response)}")
+        return response
+
+
+def groq_from_env(environ: Mapping[str, str] = os.environ) -> GroqClient:
+    """A Groq client set up from GROQ_API_KEY and, optionally, GROQ_MODEL."""
+    key = environ.get("GROQ_API_KEY", "")
+    if not key:
+        raise LLMError("GROQ_API_KEY is not set: put it in the .env file (see .env.example)")
+    return GroqClient(key, environ.get("GROQ_MODEL") or DEFAULT_MODEL)

@@ -26,3 +26,18 @@ class Section:
     heading: str
     subpart: str  # "M"
     paragraphs: tuple[Paragraph, ...]
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """A piece of a section that is searched and quoted as one: the unit of retrieval.
+
+    `path` is what an answer cites, for example "1926.501(b)(2)", or "1926.450(b) (part 2)" when
+    a long group of paragraphs was split.
+    """
+
+    path: str
+    section_id: str
+    heading: str
+    subpart: str
+    text: str

@@ -1,0 +1,133 @@
+"""Answering a question from the regulations, with citations that are checked.
+
+The flow: find the chunks that best match the question (BM25), send them to the model with the
+question, read the model's JSON answer, and check that every section it cites is one we sent.
+A question that clearly has nothing to do with the text is answered without calling the model.
+"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+from construction_safety_rag.bm25 import Hit, Index, search
+from construction_safety_rag.llm import LLM
+
+TOP_K = 4  # how many chunks go to the model: about 3-4K tokens, as the free tier needs
+# A cheap filter, not a detector: on the text of 2026-12-01, questions about other topics scored
+# up to 8.7 on common words and real questions scored from 8.4. Measure again if the chunks change.
+MIN_SCORE = 7.0
+
+NOT_COVERED = (
+    "The text I have (OSHA 29 CFR Part 1926, subparts L, M, P and X) does not seem to cover "
+    "this question."
+)
+
+SYSTEM_PROMPT = """\
+You explain US construction safety rules (OSHA 29 CFR Part 1926: subparts L scaffolds, M fall \
+protection, P excavations, X stairways and ladders). You are given numbered excerpts of the \
+rules, each starting with its label in square brackets, and a question.
+
+Rules:
+- Use only the excerpts. If they do not contain the answer, set "answered" to false and say in \
+"answer" that the excerpts do not cover the question. Never answer from memory.
+- Put in "citations" the label of every excerpt your answer uses, copied exactly as written \
+between the square brackets, and no other label.
+- Answer in plain English, in a few sentences. Say what the rule requires, with its numbers.
+- You explain what the text says. You do not give legal or safety advice."""
+
+USER_TEMPLATE = "Excerpts:\n\n{context}\n\nQuestion: {question}"
+
+# The shape of the answer; strict mode needs every field in "required" and no extra fields.
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answered": {"type": "boolean"},
+        "answer": {"type": "string"},
+        "citations": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answered", "answer", "citations"],
+    "additionalProperties": False,
+}
+
+
+class BadAnswer(ValueError):
+    """The model's answer is not the JSON we asked for."""
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What the user gets: whether the text answers the question, the answer and its sources.
+
+    `problems` lists what could not be checked, such as a citation that was not among the
+    sections we sent. An answer with problems should not be trusted.
+    """
+
+    answered: bool
+    text: str
+    citations: tuple[str, ...]
+    problems: tuple[str, ...] = ()
+
+
+def format_context(hits: Sequence[Hit]) -> str:
+    """The excerpts as the model reads them: "[path] heading", a new line, the text.
+
+    The excerpts are separated by a blank line, in the order of the hits. No hits give "".
+    """
+    blocks = [f"[{hit.chunk.path}] {hit.chunk.heading}\n{hit.chunk.text}" for hit in hits]
+    return "\n\n".join(blocks)
+
+
+def parse_answer(raw: str) -> Answer:
+    """Reads the model's JSON into an Answer (without problems).
+
+    Raises BadAnswer, with a short message, if the text is not JSON, is not an object, or lacks
+    "answered" (a boolean), "answer" (a string) or "citations" (a list of strings).
+    """
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise BadAnswer("the model's answer is not JSON") from error
+    if not isinstance(data, dict):
+        raise BadAnswer("the model's answer is not a JSON object")
+    answered, text, citations = data.get("answered"), data.get("answer"), data.get("citations")
+    if (
+        not isinstance(answered, bool)
+        or not isinstance(text, str)
+        or not isinstance(citations, list)
+        or not all(isinstance(citation, str) for citation in citations)
+    ):
+        raise BadAnswer("the model's answer does not have the fields we asked for")
+    return Answer(answered, text, tuple(citations))
+
+
+def check_citations(citations: Sequence[str], hits: Sequence[Hit]) -> list[str]:
+    """The cited paths that are not the path of any hit, in the order they were cited."""
+    known = {hit.chunk.path for hit in hits}
+    return [citation for citation in citations if citation not in known]
+
+
+def answer_question(
+    question: str,
+    index: Index,
+    llm: LLM,
+    top_k: int = TOP_K,
+    min_score: float = MIN_SCORE,
+) -> Answer:
+    """Answers a question from the regulations.
+
+    Without hits, or when the best hit scores below `min_score`, the answer is NOT_COVERED and the
+    model is not called. Otherwise the top hits go to the model, and the answer gets `problems`
+    when it is an answer without citations, or cites a path that was not among the hits.
+    """
+    hits = search(index, question, top_k)
+    if not hits or hits[0].score < min_score:
+        return Answer(False, NOT_COVERED, ())
+    user = USER_TEMPLATE.format(context=format_context(hits), question=question)
+    answer = parse_answer(llm.complete(SYSTEM_PROMPT, user, ANSWER_SCHEMA))
+    problems = []
+    if answer.answered and not answer.citations:
+        problems.append("the answer has no citations")
+    unknown = check_citations(answer.citations, hits)
+    if unknown:
+        problems.append("it cites sections that were not in the text sent: " + ", ".join(unknown))
+    return replace(answer, problems=tuple(problems))

@@ -8,14 +8,14 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 and 1 of the plan are done. This list shows only what is actually done.
+Stages 0, 1 and 2 of the plan are done. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
+- [x] Stage 2: first answers with citations: the sections are cut into chunks, found with BM25 keyword search (written by me), and sent to a model on Groq, which answers in JSON. Every citation is checked against the chunks that were sent. `csrag ask` runs all of it
 
 Not done yet:
 
-- [ ] Stage 2: first answers with citations, using the Groq API
 - [ ] Stage 3: local embeddings, pgvector and hybrid (keyword and vector) search
 - [ ] Stage 4: the same retrieval with LangChain and with LlamaIndex, compared with my own code
 - [ ] Stage 5: an evaluation set, with metrics and tracing
@@ -41,6 +41,41 @@ How the XML is read, and what is not read:
 - Appendices are kept whole, but their paragraphs are not given labels: they all have the appendix as their path.
 - Images (47 in the appendices) are not read: each becomes `[image omitted]`.
 
+## Asking a question
+
+You need a free Groq account and a key. Copy `.env.example` to `.env`, and put the key after `GROQ_API_KEY=` (`.env` is never committed). Then:
+
+```sh
+uv run csrag ask "How high must the top rail of a guardrail be?"
+```
+
+```
+The top edge of the top rail (or equivalent guardrail member) must be 42 inches above the
+walking/working level, with an allowable variance of plus or minus 3 inches. ...
+
+Sources:
+  1926.502(b)(1)
+
+Educational only: not legal or safety advice.
+```
+
+What happens, in order:
+
+1. The paragraphs are grouped into chunks: all the paragraphs under the first two levels of a path, such as `1926.502(b)(2)`. A group longer than 2,000 characters is cut at a paragraph boundary into `(part 1)`, `(part 2)` and so on.
+2. BM25 scores every chunk against the question, on its section heading and its text. Numbers such as `1926.501` or `6.5` stay whole words.
+3. If no chunk matches, or the best score is under 7.0, the answer is "not covered" and **the model is not called**.
+4. Otherwise the 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.
+5. Each cited section must be one of the chunks that were sent. If an answer has no citation, or cites something that was not sent, the answer is still printed, a `warning:` goes to stderr and the exit code is 2. Errors, such as a missing or expired key, exit with 1.
+
+Only the question and the four chunks of regulation text are sent to Groq. The free tier of my account allows about 8,000 tokens a minute, so a question costs about half of a minute's allowance; the client waits and retries when Groq says to. Check your own limits in the Groq console.
+
+What this stage does not do:
+
+- Keyword search only finds the words of the question. It does not understand them, so the right section can come third, not first: for the question above, `1926.502(b)(2)` (midrails) ranks before `1926.502(b)(1)`. Embeddings and hybrid search come in Stage 3.
+- The 7.0 limit is a cheap filter, not a detector. On my samples, questions about other topics scored up to 8.7 on common words such as "how" and "what", and real questions started at 8.4. A question about a topic near the text (for example cranes) still reaches the model, which should then refuse. Whether it does is for the evaluation (Stage 5) to measure.
+- A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. There is no evaluation set yet, so I cannot say how often this happens.
+- One explanation level, no conversation: each question stands alone.
+
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) 0.13.10 (it installs Python 3.13 by itself)
@@ -52,6 +87,7 @@ How the XML is read, and what is not read:
 uv sync                  # creates .venv and installs the exact versions in uv.lock
 uv run csrag --version
 uv run csrag sections 1926.501
+uv run csrag ask "How high must the top rail of a guardrail be?"   # needs the key in .env
 docker compose up -d --wait   # PostgreSQL with pgvector on port 5436 (used from Stage 3)
 ```
 
@@ -64,7 +100,7 @@ uv run ruff format --check .
 uv run mypy
 ```
 
-CI runs the same four commands. Tests never call a model: the model calls are mocked.
+CI runs the same four commands. Tests never call a model or the network: the model is a fake one, and the key is never needed.
 
 ## License
 

@@ -6,6 +6,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, ecfr
+from construction_safety_rag.answer import TOP_K, BadAnswer, answer_question
+from construction_safety_rag.bm25 import Index
+from construction_safety_rag.chunks import build_chunks
+from construction_safety_rag.config import load_dotenv
+from construction_safety_rag.llm import LLM, LLMError, groq_from_env
 from construction_safety_rag.parser import load_sections
 
 
@@ -34,6 +39,16 @@ def build_parser() -> argparse.ArgumentParser:
     sections.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
+
+    ask = commands.add_parser("ask", help="ask a question and get an answer with citations")
+    ask.add_argument("question", help="the question, in quotes")
+    ask.add_argument("--top-k", type=int, default=TOP_K, help="how many sections to send")
+    ask.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    ask.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
     return parser
 
 
@@ -59,6 +74,32 @@ def run_sections(section: str | None, date: str, directory: Path) -> int:
     return 1
 
 
+def make_llm() -> LLM:
+    """The model to ask: Groq, set up from the environment and the .env file."""
+    load_dotenv()
+    return groq_from_env()
+
+
+def run_ask(question: str, top_k: int, date: str, directory: Path) -> int:
+    try:
+        llm = make_llm()
+        index = Index(build_chunks(load_sections(directory, date)))
+        answer = answer_question(question, index, llm, top_k)
+    except (LLMError, BadAnswer) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(answer.text)
+    if answer.citations:
+        print("\nSources:")
+        for citation in answer.citations:
+            print(f"  {citation}")
+    if answer.answered:
+        print("\nEducational only: not legal or safety advice.")
+    for problem in answer.problems:
+        print(f"warning: {problem}", file=sys.stderr)
+    return 2 if answer.problems else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs the command line and returns the exit code (0 means it went well)."""
     parser = build_parser()
@@ -67,5 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_fetch(args.date, args.directory)
     if args.command == "sections":
         return run_sections(args.section, args.date, args.directory)
+    if args.command == "ask":
+        return run_ask(args.question, args.top_k, args.date, args.directory)
     parser.print_help()
     return 0

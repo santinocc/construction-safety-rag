@@ -51,5 +51,10 @@ select = ["E", "F", "I", "B", "UP"]
 strict = true
 files = ["src", "tests"]
 
+# The embeddings group is optional (CI does not install it), so mypy must not need it to be there.
+[[tool.mypy.overrides]]
+module = "sentence_transformers.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

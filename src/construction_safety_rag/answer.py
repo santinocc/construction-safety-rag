@@ -77,6 +77,18 @@ def format_context(hits: Sequence[Hit]) -> str:
     return "\n\n".join(blocks)
 
 
+def clean_citation(citation: str) -> str:
+    """A citation without the spaces and the pair of square brackets the model may add.
+
+    "[1926.502(b)(1)]" and " [1926.502(b)(1)] " both give "1926.502(b)(1)". A bracket that has no
+    partner, or one inside the text, stays: only a pair around the whole citation goes.
+    """
+    citation = citation.strip()
+    if citation.startswith("[") and citation.endswith("]"):
+        citation = citation[1:-1]
+    return citation.strip()
+
+
 def parse_answer(raw: str) -> Answer:
     """Reads the model's JSON into an Answer (without problems).
 
@@ -97,7 +109,7 @@ def parse_answer(raw: str) -> Answer:
         or not all(isinstance(citation, str) for citation in citations)
     ):
         raise BadAnswer("the model's answer does not have the fields we asked for")
-    return Answer(answered, text, tuple(citations))
+    return Answer(answered, text, tuple(clean_citation(citation) for citation in citations))
 
 
 def check_citations(citations: Sequence[str], hits: Sequence[Hit]) -> list[str]:

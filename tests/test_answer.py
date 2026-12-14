@@ -15,6 +15,7 @@ from construction_safety_rag.answer import (
     BadAnswer,
     answer_question,
     check_citations,
+    clean_citation,
     format_context,
     parse_answer,
 )
@@ -116,6 +117,53 @@ def test_extra_fields_are_ignored() -> None:
     raw = '{"answered": true, "answer": "x", "citations": [], "mood": "happy"}'
 
     assert parse_answer(raw) == Answer(True, "x", ())
+
+
+# clean_citation
+
+
+def test_a_citation_without_brackets_is_unchanged() -> None:
+    assert clean_citation("1926.502(b)(1)") == "1926.502(b)(1)"
+
+
+def test_the_square_brackets_around_a_citation_are_removed() -> None:
+    assert clean_citation("[1926.502(b)(1)]") == "1926.502(b)(1)"
+
+
+def test_spaces_outside_and_inside_the_brackets_are_removed() -> None:
+    assert clean_citation("  [ 1926.502(b)(1) ]  ") == "1926.502(b)(1)"
+
+
+def test_spaces_without_brackets_are_removed() -> None:
+    assert clean_citation(" 1926.502(b)(1) ") == "1926.502(b)(1)"
+
+
+def test_a_bracket_without_a_partner_stays() -> None:
+    assert clean_citation("[1926.502(b)(1)") == "[1926.502(b)(1)"
+    assert clean_citation("1926.502(b)(1)]") == "1926.502(b)(1)]"
+
+
+def test_only_one_pair_of_brackets_is_removed() -> None:
+    assert clean_citation("[[a]]") == "[a]"
+
+
+def test_a_part_name_keeps_its_parentheses() -> None:
+    assert clean_citation("[1926.450(b) (part 2)]") == "1926.450(b) (part 2)"
+
+
+def test_parse_answer_cleans_the_citations() -> None:
+    raw = reply(citations=["[a]", " b ", "c"])
+
+    assert parse_answer(raw).citations == ("a", "b", "c")
+
+
+def test_a_bracketed_citation_of_a_sent_chunk_is_not_a_problem() -> None:
+    llm = FakeLLM(reply(citations=["[1926.502(b)(1)]"]))
+
+    answer = answer_question("top rail height", Index(CHUNKS), llm, min_score=0)
+
+    assert answer.citations == ("1926.502(b)(1)",)
+    assert answer.problems == ()
 
 
 # check_citations

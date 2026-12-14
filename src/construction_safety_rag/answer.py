@@ -6,11 +6,14 @@ A question that clearly has nothing to do with the text is answered without call
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from construction_safety_rag.bm25 import Hit, Index, search
 from construction_safety_rag.llm import LLM
+
+# Finds the chunks for a question: gets the question and how many to return, best first.
+Retriever = Callable[[str, int], list[Hit]]
 
 TOP_K = 4  # how many chunks go to the model: about 3-4K tokens, as the free tier needs
 # A cheap filter, not a detector: on the text of 2026-12-01, questions about other topics scored
@@ -124,15 +127,22 @@ def answer_question(
     llm: LLM,
     top_k: int = TOP_K,
     min_score: float = MIN_SCORE,
+    retrieve: Retriever | None = None,
 ) -> Answer:
     """Answers a question from the regulations.
 
-    Without hits, or when the best hit scores below `min_score`, the answer is NOT_COVERED and the
-    model is not called. Otherwise the top hits go to the model, and the answer gets `problems`
-    when it is an answer without citations, or cites a path that was not among the hits.
+    `retrieve` finds the chunks to send (default: BM25 on `index`). Whatever it is, a question
+    is "not covered" when no chunk of `index` matches its words, or the best BM25 score is below
+    `min_score`: that gate stays on BM25 because its scores mean something on their own, while the
+    scores of a combined search only say how the chunks rank. Then the answer is NOT_COVERED and
+    the model is not called. Otherwise the chunks go to the model, and the answer gets `problems`
+    when it is an answer without citations, or cites a path that was not among the chunks.
     """
-    hits = search(index, question, top_k)
-    if not hits or hits[0].score < min_score:
+    keyword_hits = search(index, question, 1)
+    if not keyword_hits or keyword_hits[0].score < min_score:
+        return Answer(False, NOT_COVERED, ())
+    hits = retrieve(question, top_k) if retrieve else search(index, question, top_k)
+    if not hits:
         return Answer(False, NOT_COVERED, ())
     user = USER_TEMPLATE.format(context=format_context(hits), question=question)
     answer = parse_answer(llm.complete(SYSTEM_PROMPT, user, ANSWER_SCHEMA))

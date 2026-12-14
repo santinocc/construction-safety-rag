@@ -328,3 +328,71 @@ def test_a_question_about_something_else_is_not_covered_on_the_real_text(
 
 def test_the_minimum_score_is_the_one_we_measured() -> None:
     assert MIN_SCORE == 7.0
+
+
+# the retriever
+
+
+def test_a_given_retriever_decides_which_chunks_are_sent() -> None:
+    llm = FakeLLM(reply(citations=["1926.502(b)(2)"]))
+    chosen = [Hit(CHUNKS[1], 0.5)]
+
+    answer = answer_question(
+        "top rail", Index(CHUNKS), llm, min_score=0, retrieve=lambda question, top_k: chosen
+    )
+
+    (call,) = llm.calls
+    assert "[1926.502(b)(2)]" in call[1]
+    assert "[1926.502(b)(1)]" not in call[1]
+    assert answer.problems == ()
+
+
+def test_the_retriever_gets_the_question_and_top_k() -> None:
+    seen: list[tuple[str, int]] = []
+
+    def retrieve(question: str, top_k: int) -> list[Hit]:
+        seen.append((question, top_k))
+        return [Hit(CHUNKS[0], 1.0)]
+
+    answer_question(
+        "top rail", Index(CHUNKS), FakeLLM(reply()), top_k=3, min_score=0, retrieve=retrieve
+    )
+
+    assert seen == [("top rail", 3)]
+
+
+def test_the_gate_uses_bm25_even_with_another_retriever() -> None:
+    llm = FakeLLM(reply())
+    retrieve_calls: list[str] = []
+
+    def retrieve(question: str, top_k: int) -> list[Hit]:
+        retrieve_calls.append(question)
+        return [Hit(CHUNKS[0], 1.0)]
+
+    answer = answer_question("pizza recipe", Index(CHUNKS), llm, min_score=0, retrieve=retrieve)
+
+    assert answer == Answer(False, NOT_COVERED, ())
+    assert llm.calls == []
+    assert retrieve_calls == []
+
+
+def test_a_retriever_that_finds_nothing_is_not_covered() -> None:
+    llm = FakeLLM(reply())
+
+    answer = answer_question(
+        "top rail", Index(CHUNKS), llm, min_score=0, retrieve=lambda question, top_k: []
+    )
+
+    assert answer == Answer(False, NOT_COVERED, ())
+    assert llm.calls == []
+
+
+def test_a_citation_must_be_one_the_retriever_found() -> None:
+    llm = FakeLLM(reply(citations=["1926.502(b)(1)"]))
+    chosen = [Hit(CHUNKS[1], 0.5)]  # (b)(1) matches the question but was not retrieved
+
+    answer = answer_question(
+        "top rail", Index(CHUNKS), llm, min_score=0, retrieve=lambda question, top_k: chosen
+    )
+
+    assert answer.problems == ("it cites sections that were not in the text sent: 1926.502(b)(1)",)

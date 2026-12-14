@@ -5,11 +5,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from construction_safety_rag import __version__, ecfr
+from construction_safety_rag import __version__, db, ecfr
 from construction_safety_rag.answer import TOP_K, BadAnswer, answer_question
 from construction_safety_rag.bm25 import Index
-from construction_safety_rag.chunks import build_chunks
+from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
+from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
 from construction_safety_rag.llm import LLM, LLMError, groq_from_env
 from construction_safety_rag.parser import load_sections
 
@@ -37,6 +38,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
     sections.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
+    index = commands.add_parser(
+        "index", help="embed the chunks and store them in the database (start it first)"
+    )
+    index.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    index.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
 
@@ -74,6 +85,34 @@ def run_sections(section: str | None, date: str, directory: Path) -> int:
     return 1
 
 
+def make_embedder() -> Embedder:
+    """The model that turns text into vectors, set up from the environment and the .env file."""
+    load_dotenv()
+    return embedder_from_env()
+
+
+def make_connection() -> db.Connection:
+    """A connection to the database named in DATABASE_URL (in the environment or the .env file)."""
+    load_dotenv()
+    return db.connect(db.database_url())
+
+
+def run_index(date: str, directory: Path) -> int:
+    try:
+        chunks = build_chunks(load_sections(directory, date))
+        connection = make_connection()  # first, so that a database that is down fails fast
+        embedder = make_embedder()
+        print(f"embedding {len(chunks)} chunks (the first run loads the model: about 20 seconds)")
+        vectors = embedder.embed_passages([passage_text(chunk) for chunk in chunks])
+        db.create_schema(connection)
+        db.replace_chunks(connection, chunks, vectors)
+    except (db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(f"stored {len(chunks)} chunks in the database")
+    return 0
+
+
 def make_llm() -> LLM:
     """The model to ask: Groq, set up from the environment and the .env file."""
     load_dotenv()
@@ -108,6 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_fetch(args.date, args.directory)
     if args.command == "sections":
         return run_sections(args.section, args.date, args.directory)
+    if args.command == "index":
+        return run_index(args.date, args.directory)
     if args.command == "ask":
         return run_ask(args.question, args.top_k, args.date, args.directory)
     parser.print_help()

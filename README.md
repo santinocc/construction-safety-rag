@@ -8,15 +8,19 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0, 1 and 2 of the plan are done. This list shows only what is actually done.
+Stages 0, 1 and 2 of the plan are done, and Stage 3 is half done. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
 - [x] Stage 2: first answers with citations: the sections are cut into chunks, found with BM25 keyword search (written by me), and sent to a model on Groq, which answers in JSON. Every citation is checked against the chunks that were sent. `csrag ask` runs all of it
 
+Stage 3 (local embeddings, pgvector, hybrid search) is in progress:
+
+- [x] the embedding model runs on my computer behind an interface, and `csrag index` stores the chunks and their vectors in PostgreSQL with pgvector
+- [ ] vector search, the combination with BM25 (hybrid), the jurisdiction filter, and the first questions of the evaluation set
+
 Not done yet:
 
-- [ ] Stage 3: local embeddings, pgvector and hybrid (keyword and vector) search
 - [ ] Stage 4: the same retrieval with LangChain and with LlamaIndex, compared with my own code
 - [ ] Stage 5: an evaluation set, with metrics and tracing
 - [ ] Stage 6: an agent with tools, memory and guardrails
@@ -76,6 +80,21 @@ What this stage does not do:
 - A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. There is no evaluation set yet, so I cannot say how often this happens.
 - One explanation level, no conversation: each question stands alone.
 
+## Indexing the chunks
+
+Vector search needs each chunk turned into a vector (384 numbers) by an embedding model. The model is [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (MIT licence, about 470 MB), which runs on the computer, with no account and no cost. It needs PyTorch, so it is an optional group of dependencies:
+
+```sh
+uv sync --group embeddings     # about 1 GB: PyTorch, the model library and the model (downloaded on first use)
+docker compose up -d --wait    # the database
+uv run csrag index             # about 25 seconds: 722 chunks embedded and stored
+```
+
+- Chunks are at most 1,200 characters because the model reads at most 512 tokens: with 2,000 characters, 17 of 621 chunks were longer and their ends would not have been embedded. With 1,200, one chunk of 722 is still over (a single paragraph, which is never cut in the middle).
+- The table `chunks` has one row per chunk, with the text, the section, a `jurisdiction` (`US`) and the vector. `csrag index` replaces all the rows of that jurisdiction in one transaction, so a failure leaves the old ones.
+- There is no vector index (HNSW) on purpose: with a few hundred rows PostgreSQL compares the question with every row in milliseconds, and the result is exact. An index is for tables a thousand times larger.
+- `EMBEDDING_MODEL` in `.env` can name another model, but the table needs vectors of 384 numbers.
+
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) 0.13.10 (it installs Python 3.13 by itself)
@@ -88,7 +107,8 @@ uv sync                  # creates .venv and installs the exact versions in uv.l
 uv run csrag --version
 uv run csrag sections 1926.501
 uv run csrag ask "How high must the top rail of a guardrail be?"   # needs the key in .env
-docker compose up -d --wait   # PostgreSQL with pgvector on port 5436 (used from Stage 3)
+docker compose up -d --wait   # PostgreSQL with pgvector on port 5436
+uv sync --group embeddings && uv run csrag index   # see "Indexing the chunks"
 ```
 
 ## Test and check
@@ -100,7 +120,7 @@ uv run ruff format --check .
 uv run mypy
 ```
 
-CI runs the same four commands. Tests never call a model or the network: the model is a fake one, and the key is never needed.
+CI runs the same four commands. Tests never call Groq or the network: the language model and the embedding model are fakes, and no key is needed. The tests that use the database run in their own temporary schema (they need `docker compose up -d --wait`, or they are skipped on your computer; CI starts a PostgreSQL service for them). One test loads the real embedding model and is skipped when the `embeddings` group is not installed, as in CI.
 
 ## License
 

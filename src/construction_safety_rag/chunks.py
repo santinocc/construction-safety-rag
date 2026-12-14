@@ -63,3 +63,12 @@ def build_chunks(sections: Sequence[Section]) -> list[Chunk]:
                     Chunk(path, section.id, section.heading, section.subpart, "\n".join(part))
                 )
     return chunks
+
+
+def passage_text(chunk: Chunk) -> str:
+    """What is embedded for a chunk: its heading, a new line, its text.
+
+    The heading says what the text is about ("Criteria and practices"), which the paragraphs alone
+    often do not.
+    """
+    return f"{chunk.heading}\n{chunk.text}"

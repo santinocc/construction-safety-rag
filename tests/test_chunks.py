@@ -95,7 +95,8 @@ def test_a_paragraph_without_a_label_stays_with_the_one_above() -> None:
 
 
 def test_a_long_group_is_split_into_numbered_parts() -> None:
-    words = [f"{'x' * 900} {n}" for n in range(5)]
+    # Each paragraph is a bit under 45% of the cap, so two fit in a chunk and three do not.
+    words = [f"{'x' * (MAX_CHARS * 9 // 20)} {n}" for n in range(5)]
     long = section("1926.450", *[paragraph("1926.450(b)", text) for text in words])
 
     chunks = build_chunks([long])

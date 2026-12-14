@@ -12,7 +12,10 @@ from itertools import groupby
 
 from construction_safety_rag.models import Chunk, Section
 
-MAX_CHARS = 2000  # about 500 tokens: five chunks and a question fit easily in one request
+# 1200 characters is about 300 tokens. The embedding model reads at most 512 tokens, so with 2000
+# (17 chunks too long) the end of a chunk would be cut off before it was embedded; with 1200 only
+# one chunk, a single huge paragraph that is never cut in the middle, is over the limit.
+MAX_CHARS = 1200
 _LABEL = re.compile(r"\([^()]+\)")
 
 

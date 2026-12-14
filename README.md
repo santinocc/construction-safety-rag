@@ -61,7 +61,7 @@ Educational only: not legal or safety advice.
 
 What happens, in order:
 
-1. The paragraphs are grouped into chunks: all the paragraphs under the first two levels of a path, such as `1926.502(b)(2)`. A group longer than 2,000 characters is cut at a paragraph boundary into `(part 1)`, `(part 2)` and so on.
+1. The paragraphs are grouped into chunks: all the paragraphs under the first two levels of a path, such as `1926.502(b)(2)`. A group longer than 1,200 characters is cut at a paragraph boundary into `(part 1)`, `(part 2)` and so on.
 2. BM25 scores every chunk against the question, on its section heading and its text. Numbers such as `1926.501` or `6.5` stay whole words.
 3. If no chunk matches, or the best score is under 7.0, the answer is "not covered" and **the model is not called**.
 4. Otherwise the 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.

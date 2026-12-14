@@ -1,18 +1,19 @@
 import hashlib
 import math
-from collections.abc import Sequence
+import os
+import uuid
+from collections.abc import Iterator, Sequence
 
 import pytest
 
-from construction_safety_rag.embeddings import Embedder, Vector
-
-FAKE_DIMENSIONS = 16
+from construction_safety_rag import db
+from construction_safety_rag.embeddings import DIMENSIONS, Embedder, Vector
 
 
 class FakeEmbedder:
     """Stands in for the model in tests: no download, and the same text gives the same vector.
 
-    Every word adds 1 to one of 16 places chosen by a hash of the word, so two texts that share
+    Every word adds 1 to one of the places chosen by a hash of the word, so two texts that share
     words are closer than two that do not. The vector has length 1, like the real ones.
     """
 
@@ -21,9 +22,9 @@ class FakeEmbedder:
         self.query_calls: list[str] = []
 
     def _vector(self, text: str) -> Vector:
-        counts = [0.0] * FAKE_DIMENSIONS
+        counts = [0.0] * DIMENSIONS
         for word in text.lower().split():
-            counts[hashlib.sha256(word.encode()).digest()[0] % FAKE_DIMENSIONS] += 1.0
+            counts[int.from_bytes(hashlib.sha256(word.encode()).digest()[:4]) % DIMENSIONS] += 1.0
         length = math.sqrt(sum(number * number for number in counts)) or 1.0
         return [number / length for number in counts]
 
@@ -39,3 +40,34 @@ class FakeEmbedder:
 @pytest.fixture
 def fake_embedder() -> Embedder:
     return FakeEmbedder()
+
+
+LOCAL_DATABASE = "postgresql://csrag:csrag@127.0.0.1:5436/csrag"
+
+
+@pytest.fixture
+def connection() -> Iterator[db.Connection]:
+    """A connection to a database whose tables live in a schema made for this one test.
+
+    The schema is dropped afterwards, so the tests never touch the data you indexed yourself.
+    Without a database the tests are skipped on your computer, but fail in CI (where the
+    CI variable is set), so that a broken database setup cannot pass unnoticed.
+    """
+    url = os.environ.get("DATABASE_URL", LOCAL_DATABASE)
+    try:
+        conn = db.connect(url)
+    except db.DatabaseError as error:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"no database: {error}")
+    schema = f"test_{uuid.uuid4().hex}"
+    conn.execute(f"CREATE SCHEMA {schema}")
+    conn.execute(f"SET search_path TO {schema}, public")
+    conn.commit()
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+        conn.execute(f"DROP SCHEMA {schema} CASCADE")
+        conn.commit()
+        conn.close()

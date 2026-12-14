@@ -7,6 +7,23 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # The same PostgreSQL with pgvector as docker-compose.yml, for the tests that use the database.
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: csrag
+          POSTGRES_PASSWORD: csrag # a throwaway database that only exists during this run
+          POSTGRES_DB: csrag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U csrag -d csrag"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql://csrag:csrag@127.0.0.1:5432/csrag
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0

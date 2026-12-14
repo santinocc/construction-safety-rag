@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0, 1 and 2 of the plan are done, and Stage 3 is half done. This list shows only what is actually done.
+Stages 0, 1 and 2 of the plan are done, and Stage 3 is almost done. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -17,7 +17,8 @@ Stages 0, 1 and 2 of the plan are done, and Stage 3 is half done. This list show
 Stage 3 (local embeddings, pgvector, hybrid search) is in progress:
 
 - [x] the embedding model runs on my computer behind an interface, and `csrag index` stores the chunks and their vectors in PostgreSQL with pgvector
-- [ ] vector search, the combination with BM25 (hybrid), the jurisdiction filter, and the first questions of the evaluation set
+- [x] vector search in pgvector, hybrid search (BM25 and vectors combined with reciprocal rank fusion, written by me), and `csrag ask --retrieval {bm25,vector,hybrid}`. The searches can be limited to one jurisdiction, but only `US` exists so far
+- [ ] the first questions of the evaluation set
 
 Not done yet:
 
@@ -47,7 +48,7 @@ How the XML is read, and what is not read:
 
 ## Asking a question
 
-You need a free Groq account and a key. Copy `.env.example` to `.env`, and put the key after `GROQ_API_KEY=` (`.env` is never committed). Then:
+You need a free Groq account and a key. Copy `.env.example` to `.env`, and put the key after `GROQ_API_KEY=` (`.env` is never committed). The default way of finding the sections (`hybrid`) needs the database and the index of the next section; `--retrieval bm25` needs neither. Then:
 
 ```sh
 uv run csrag ask "How high must the top rail of a guardrail be?"
@@ -67,15 +68,22 @@ What happens, in order:
 
 1. The paragraphs are grouped into chunks: all the paragraphs under the first two levels of a path, such as `1926.502(b)(2)`. A group longer than 1,200 characters is cut at a paragraph boundary into `(part 1)`, `(part 2)` and so on.
 2. BM25 scores every chunk against the question, on its section heading and its text. Numbers such as `1926.501` or `6.5` stay whole words.
-3. If no chunk matches, or the best score is under 7.0, the answer is "not covered" and **the model is not called**.
-4. Otherwise the 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.
+3. If no chunk matches, or the best BM25 score is under 7.0, the answer is "not covered" and **the model is not called**. This check is always on BM25, whichever way of searching is chosen, because a BM25 score means something on its own and a combined score only says how the chunks rank.
+4. The chunks to send are found with `--retrieval`: `bm25` (the words only), `vector` (the meaning only) or `hybrid` (the default: the best 20 of each, combined, then the best 4). The 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.
 5. Each cited section must be one of the chunks that were sent. If an answer has no citation, or cites something that was not sent, the answer is still printed, a `warning:` goes to stderr and the exit code is 2. Errors, such as a missing or expired key, exit with 1.
 
 Only the question and the four chunks of regulation text are sent to Groq. The free tier of my account allows about 8,000 tokens a minute, so a question costs about half of a minute's allowance; the client waits and retries when Groq says to. Check your own limits in the Groq console.
 
 What this stage does not do:
 
-- Keyword search only finds the words of the question. It does not understand them, so the right section can come third, not first: for the question above, `1926.502(b)(2)` (midrails) ranks before `1926.502(b)(1)`. Embeddings and hybrid search come in Stage 3.
+- Some examples of what the three ways of searching return (my reading of a few questions, not a measurement: the evaluation set is not written yet):
+
+  | Question | `bm25` | `vector` | `hybrid` |
+  |---|---|---|---|
+  | How high must the top rail of a guardrail be? | `(b)(2)`, `(j)(4)`, **`(b)(1)`** | **`(b)(1)`** first | **`(b)(1)`** first |
+  | How wide must a scaffold platform be? | `451(b)(2)`, `450(b)`, **`451(b)(1)`** | `452(p)(1)`, `451(b)(7)`, `452(s)(1)`, **`451(b)(1)`** | **`451(b)(1)`** first |
+
+  (In bold, the section that answers the question.) Hybrid put the answering section first in these two, and in two other questions I tried, but six questions say little. Vector search alone also returned sections about other things whose words are close in meaning, such as `452(p)(1)` for the scaffold question.
 - The 7.0 limit is a cheap filter, not a detector. On my samples, questions about other topics scored up to 8.7 on common words such as "how" and "what", and real questions started at 8.4. A question about a topic near the text (for example cranes) still reaches the model, which should then refuse. Whether it does is for the evaluation (Stage 5) to measure.
 - A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. There is no evaluation set yet, so I cannot say how often this happens.
 - One explanation level, no conversation: each question stands alone.

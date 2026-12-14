@@ -6,13 +6,16 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
-from construction_safety_rag.answer import TOP_K, BadAnswer, answer_question
+from construction_safety_rag.answer import TOP_K, BadAnswer, Retriever, answer_question
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
 from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
 from construction_safety_rag.llm import LLM, LLMError, groq_from_env
 from construction_safety_rag.parser import load_sections
+from construction_safety_rag.retrieval import hybrid_search, vector_search
+
+RETRIEVAL_MODES = ("bm25", "vector", "hybrid")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -54,6 +57,13 @@ def build_parser() -> argparse.ArgumentParser:
     ask = commands.add_parser("ask", help="ask a question and get an answer with citations")
     ask.add_argument("question", help="the question, in quotes")
     ask.add_argument("--top-k", type=int, default=TOP_K, help="how many sections to send")
+    ask.add_argument(
+        "--retrieval",
+        choices=RETRIEVAL_MODES,
+        default="hybrid",
+        help="how to find the sections: by words (bm25), by meaning (vector) or both "
+        "(hybrid). The last two need the database and `csrag index` (default: %(default)s)",
+    )
     ask.add_argument(
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
@@ -119,12 +129,35 @@ def make_llm() -> LLM:
     return groq_from_env()
 
 
-def run_ask(question: str, top_k: int, date: str, directory: Path) -> int:
+def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index, Retriever | None]:
+    """The index of chunks and the function that finds them, for one way of searching.
+
+    `bm25` needs only the saved text. The other two read the chunks from the database, the same
+    ones that have vectors, so that both searches speak about the same chunks.
+    """
+    if retrieval == "bm25":
+        return Index(build_chunks(load_sections(directory, date))), None
+    connection = make_connection()
+    chunks = db.load_chunks(connection)
+    if not chunks:
+        raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
+    index = Index(chunks)
+    embedder = make_embedder()
+    if retrieval == "vector":
+        return index, lambda question, top_k: vector_search(question, connection, embedder, top_k)
+    return index, lambda question, top_k: hybrid_search(
+        question, index, connection, embedder, top_k
+    )
+
+
+def run_ask(
+    question: str, top_k: int, date: str, directory: Path, retrieval: str = "hybrid"
+) -> int:
     try:
         llm = make_llm()
-        index = Index(build_chunks(load_sections(directory, date)))
-        answer = answer_question(question, index, llm, top_k)
-    except (LLMError, BadAnswer) as error:
+        index, retrieve = prepare_retrieval(retrieval, date, directory)
+        answer = answer_question(question, index, llm, top_k, retrieve=retrieve)
+    except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(answer.text)
@@ -150,6 +183,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "index":
         return run_index(args.date, args.directory)
     if args.command == "ask":
-        return run_ask(args.question, args.top_k, args.date, args.directory)
+        return run_ask(args.question, args.top_k, args.date, args.directory, args.retrieval)
     parser.print_help()
     return 0

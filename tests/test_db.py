@@ -4,6 +4,7 @@ import pytest
 from construction_safety_rag import db
 from construction_safety_rag.embeddings import DIMENSIONS, Embedder
 from construction_safety_rag.models import Chunk
+from construction_safety_rag.vectors import cosine
 
 
 def chunk(path: str, text: str = "text", subpart: str = "M") -> Chunk:
@@ -188,3 +189,111 @@ def test_the_vector_is_stored_as_given(connection: db.Connection, fake_embedder:
 
     assert row is not None
     assert row[0] < 1e-4
+
+
+# nearest
+
+
+def stored(
+    connection: db.Connection, embedder: Embedder, texts: list[str], jurisdiction: str = "US"
+) -> list[Chunk]:
+    db.create_schema(connection)
+    chunks = [chunk(f"p{number}", text) for number, text in enumerate(texts)]
+    db.replace_chunks(connection, chunks, vectors(embedder, chunks), jurisdiction)
+    return chunks
+
+
+TEXTS = ["top rail height inches", "midrail height", "tomato soup recipe", "top rail strength"]
+
+
+def test_the_closest_chunks_come_first(connection: db.Connection, fake_embedder: Embedder) -> None:
+    chunks = stored(connection, fake_embedder, TEXTS)
+
+    hits = db.nearest(connection, fake_embedder.embed_passages(["top rail height inches"])[0], 3)
+
+    assert [hit.chunk for hit in hits][0] == chunks[0]
+    assert [hit.score for hit in hits] == sorted((hit.score for hit in hits), reverse=True)
+    assert chunks[2] not in [hit.chunk for hit in hits]
+
+
+def test_the_score_is_the_cosine_similarity(
+    connection: db.Connection, fake_embedder: Embedder
+) -> None:
+    stored(connection, fake_embedder, TEXTS)
+    question = fake_embedder.embed_query("top rail height")
+    texts = vectors(fake_embedder, [chunk("x", text) for text in TEXTS])
+
+    hits = db.nearest(connection, question, 4)
+
+    for hit in hits:
+        expected = cosine(question, texts[int(hit.chunk.path[1:])])
+        assert hit.score == pytest.approx(expected, abs=1e-5)
+
+
+def test_at_most_k_hits_come_back(connection: db.Connection, fake_embedder: Embedder) -> None:
+    stored(connection, fake_embedder, TEXTS)
+    question = fake_embedder.embed_query("top rail")
+
+    assert len(db.nearest(connection, question, 2)) == 2
+    assert len(db.nearest(connection, question, 1)) == 1
+    assert len(db.nearest(connection, question, 10)) == 4
+    assert db.nearest(connection, question, 0) == []
+
+
+def test_an_empty_table_gives_no_hits(connection: db.Connection, fake_embedder: Embedder) -> None:
+    db.create_schema(connection)
+
+    assert db.nearest(connection, fake_embedder.embed_query("top rail")) == []
+
+
+def test_only_the_named_jurisdiction_is_searched(
+    connection: db.Connection, fake_embedder: Embedder
+) -> None:
+    stored(connection, fake_embedder, ["top rail height"], "US")
+    japan = [chunk("jp", "top rail height")]
+    db.replace_chunks(connection, japan, vectors(fake_embedder, japan), "JP")
+    question = fake_embedder.embed_query("top rail height")
+
+    assert [hit.chunk.path for hit in db.nearest(connection, question, 5, "US")] == ["p0"]
+    assert [hit.chunk.path for hit in db.nearest(connection, question, 5, "JP")] == ["jp"]
+    assert db.nearest(connection, question, 5, "XX") == []
+
+
+def test_the_default_jurisdiction_is_the_us(
+    connection: db.Connection, fake_embedder: Embedder
+) -> None:
+    stored(connection, fake_embedder, ["top rail height"], "JP")
+
+    assert db.nearest(connection, fake_embedder.embed_query("top rail height")) == []
+
+
+def test_a_hit_carries_the_whole_chunk(connection: db.Connection, fake_embedder: Embedder) -> None:
+    chunks = [chunk("1926.502(b)(1)", "top rail", subpart="X")]
+    db.create_schema(connection)
+    db.replace_chunks(connection, chunks, vectors(fake_embedder, chunks))
+
+    (hit,) = db.nearest(connection, fake_embedder.embed_query("top rail"), 1)
+
+    assert hit.chunk == chunks[0]
+    assert isinstance(hit.score, float)
+
+
+def test_the_ranking_is_by_direction_not_by_length_or_distance(connection: db.Connection) -> None:
+    """The question points along the first axis. Three vectors of very different lengths:
+
+    D points almost the same way (cosine 0.99) but is far away; C is near but points more
+    sideways (0.89); A is the longest and points the most sideways (0.64). Ordering by
+    straight-line distance would give C, D, A and by inner product D, A, C.
+    """
+
+    def padded(*numbers: float) -> list[float]:
+        return [*numbers] + [0.0] * (DIMENSIONS - len(numbers))
+
+    db.create_schema(connection)
+    chunks = [chunk("A"), chunk("C"), chunk("D")]
+    vectors_by_hand = [padded(10, 12), padded(1, 0.5), padded(10, 1)]
+    db.replace_chunks(connection, chunks, vectors_by_hand)
+
+    hits = db.nearest(connection, padded(1, 0), 3)
+
+    assert [hit.chunk.path for hit in hits] == ["D", "C", "A"]

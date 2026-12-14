@@ -12,6 +12,7 @@ import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
 
+from construction_safety_rag.bm25 import Hit
 from construction_safety_rag.embeddings import DIMENSIONS
 from construction_safety_rag.models import Chunk
 
@@ -119,4 +120,27 @@ def load_chunks(connection: Connection, jurisdiction: str = JURISDICTION) -> lis
     return [
         Chunk(path=path, section_id=section_id, heading=heading, subpart=subpart, text=text)
         for path, section_id, heading, subpart, text in rows
+    ]
+
+
+def nearest(
+    connection: Connection,
+    query: Sequence[float],
+    k: int = 5,
+    jurisdiction: str = JURISDICTION,
+) -> list[Hit]:
+    """The `k` chunks of a jurisdiction whose vectors are closest to the question's vector.
+
+    The best come first, and each hit's score is the cosine similarity (1 for the same direction).
+    The database does the work: `<=>` is pgvector's cosine distance, and 1 minus it is the
+    similarity. Fewer than `k` chunks give fewer hits; none give [].
+    """
+    rows = connection.execute(
+        "SELECT path, section_id, heading, subpart, text, 1 - (embedding <=> %s) FROM chunks"
+        " WHERE jurisdiction = %s ORDER BY embedding <=> %s LIMIT %s",
+        (Vector(list(query)), jurisdiction, Vector(list(query)), k),
+    ).fetchall()
+    return [
+        Hit(Chunk(path, section_id, heading, subpart, text), float(similarity))
+        for path, section_id, heading, subpart, text, similarity in rows
     ]

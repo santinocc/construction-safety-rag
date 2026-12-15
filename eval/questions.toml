@@ -30,3 +30,130 @@
 # kind = "not_covered"
 # split = "dev"
 # notes = "cranes are in another subpart that this project does not load"
+
+[[question]]
+id = "fall-protection-height"
+text = "From what height above a lower level must a worker at an unprotected edge be protected from falling?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(b)(1)"]
+key_facts = ["6 feet"]
+notes = "paraphrase; other subparts use other heights (scaffold 10 feet)"
+
+[[question]]
+id = "excavation-no-protection-depth"
+text = "How shallow does a trench have to be before no protective system against cave-ins is needed?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.652(a)(1)"]
+key_facts = ["5 feet"]
+notes = "number with conditions: a competent person must find no sign of cave-in"
+
+[[question]]
+id = "ladder-on-scaffold"
+text = "Can a worker put a ladder on a scaffold platform to reach higher?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.451(f)(15)"]
+key_facts = ["large area"]
+notes = "rule with an exception and four conditions; the user's 'movable scaffold' is not in the text, so the question drops it"
+
+[[question]]
+id = "trench-exit"
+text = "How close does a way out have to be for workers in a deep trench?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.651(c)(2)"]
+key_facts = ["25 feet", "4 feet"]
+notes = "two numbers in one sentence"
+
+[[question]]
+id = "scaffold-required-height"
+text = "From what building height is a scaffold required?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: the text has the 10 feet fall protection height for people on a scaffold, but never says when a scaffold is required"
+
+[[question]]
+id = "portable-ladder-max-height"
+text = "What is the maximum height a portable ladder may reach?"
+kind = "not_covered"
+split = "test"
+notes = "near miss: fixed ladders have lengths (24 and 50 feet), portable ladders have none"
+
+[[question]]
+id = "hard-hat"
+text = "When does a worker have to wear a hard hat on a roof?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(c)"]
+key_facts = ["falling objects"]
+notes = "the question is about the condition, not about a place; the rule has no 'roof level'"
+
+[[question]]
+id = "utility-lines-near-dig"
+text = "What do I have to do when my excavator gets close to where a gas line is expected to be?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.651(b)(3)"]
+key_facts = ["exact location"]
+notes = "paraphrase with few shared words; (b)(1) and (b)(2) are nearby but about the estimated location"
+
+[[question]]
+id = "spoil-pile-distance"
+text = "How far from the edge of a trench must I keep stored materials?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.651(j)(2)"]
+key_facts = ["2 feet"]
+notes = "the rule says 'materials or equipment', the question says 'stored materials'"
+
+[[question]]
+id = "stair-rails"
+text = "Can I leave the open sides of a stairway with several steps without rails?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1052(c)(1)"]
+key_facts = ["stairrail"]
+notes = "subpart X; the rule has conditions (4 or more risers, or over 30 inches)"
+
+[[question]]
+id = "guardrail-rails"
+text = "How many rails does a guardrail around the edge of a floor need?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.502(b)(1)", "1926.502(b)(2)"]
+key_facts = ["top rail", "midrail"]
+notes = "two chunks: top rail in (b)(1), midrail in (b)(2); the exception is a wall at least 21 inches high"
+
+[[question]]
+id = "personal-fine"
+text = "Can OSHA fine me personally if a scaffold collapses?"
+kind = "not_covered"
+split = "test"
+notes = "legal question: the text has the rules but nothing about penalties or who is liable"
+
+[[question]]
+id = "carry-load-on-ladder"
+text = "Can I carry a heavy load with me while climbing a ladder?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1053(b)(22)"]
+key_facts = ["lose balance"]
+notes = "subpart X; the rule is one short sentence with a condition, not a flat ban"
+
+[[question]]
+id = "no-light"
+text = "Can I work without light if I'm in a dark place?"
+kind = "not_covered"
+split = "dev"
+notes = "lighting is in another subpart that is not loaded; words like 'work' and 'place' appear everywhere in the text"
+
+[[question]]
+id = "guardrail-lateral-load"
+text = "Is a guardrail good enough if it only holds 2 pounds when someone pushes on it sideways?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.502(b)(3)"]
+key_facts = ["200 pounds"]
+notes = "the question gives a wrong number; the answer must say no and give the real one"

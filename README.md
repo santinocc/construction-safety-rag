@@ -8,22 +8,22 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0, 1 and 2 of the plan are done, and Stage 3 is almost done. This list shows only what is actually done.
+Stages 0 to 3 of the plan are done. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
 - [x] Stage 2: first answers with citations: the sections are cut into chunks, found with BM25 keyword search (written by me), and sent to a model on Groq, which answers in JSON. Every citation is checked against the chunks that were sent. `csrag ask` runs all of it
 
-Stage 3 (local embeddings, pgvector, hybrid search) is in progress:
+Stage 3 (local embeddings, pgvector, hybrid search, first evaluation questions):
 
 - [x] the embedding model runs on my computer behind an interface, and `csrag index` stores the chunks and their vectors in PostgreSQL with pgvector
 - [x] vector search in pgvector, hybrid search (BM25 and vectors combined with reciprocal rank fusion, written by me), and `csrag ask --retrieval {bm25,vector,hybrid}`. The searches can be limited to one jurisdiction, but only `US` exists so far
-- [ ] the first questions of the evaluation set
+- [x] the first 15 questions of the evaluation set, written by me from the text of the rules, and `csrag eval-check`, which checks the file. Nothing is measured with them yet
 
 Not done yet:
 
 - [ ] Stage 4: the same retrieval with LangChain and with LlamaIndex, compared with my own code
-- [ ] Stage 5: an evaluation set, with metrics and tracing
+- [ ] Stage 5: the full evaluation: more questions, metrics for each way of searching, and tracing
 - [ ] Stage 6: an agent with tools, memory and guardrails
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -76,7 +76,7 @@ Only the question and the four chunks of regulation text are sent to Groq. The f
 
 What this stage does not do:
 
-- Some examples of what the three ways of searching return (my reading of a few questions, not a measurement: the evaluation set is not written yet):
+- Some examples of what the three ways of searching return (my reading of a few questions, not a measurement: the evaluation has not been run yet):
 
   | Question | `bm25` | `vector` | `hybrid` |
   |---|---|---|---|
@@ -85,8 +85,8 @@ What this stage does not do:
 
   (In bold, the section that answers the question.) Hybrid put the answering section first in these two, and in two other questions I tried, but six questions say little. Vector search alone also returned sections about other things whose words are close in meaning, such as `452(p)(1)` for the scaffold question.
 - The 7.0 limit is a cheap filter, not a detector. On my samples, questions about other topics scored up to 8.7 on common words such as "how" and "what", and real questions started at 8.4. A question about a topic near the text (for example cranes) still reaches the model, which should then refuse. Whether it does is for the evaluation (Stage 5) to measure.
-- A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. There is no evaluation set yet, so I cannot say how often this happens.
-- One explanation level, no conversation: each question stands alone.
+- A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. The evaluation (Stage 5) has not been run, so I cannot say how often this happens.
+- One explanation level, no conversation: each question stands alone. The assistant never asks for more details: an ambiguous question, such as "at what height do I need fall protection?" (6 feet at an edge, 10 feet on a scaffold, 24 feet on a fixed ladder), gets one answer. Listing the cases is planned for after the evaluation, and asking back for Stage 6.
 
 ## Indexing the chunks
 
@@ -102,6 +102,18 @@ uv run csrag index             # about 25 seconds: 722 chunks embedded and store
 - The table `chunks` has one row per chunk, with the text, the section, a `jurisdiction` (`US`) and the vector. `csrag index` replaces all the rows of that jurisdiction in one transaction, so a failure leaves the old ones.
 - There is no vector index (HNSW) on purpose: with a few hundred rows PostgreSQL compares the question with every row in milliseconds, and the result is exact. An index is for tables a thousand times larger.
 - `EMBEDDING_MODEL` in `.env` can name another model, but the table needs vectors of 384 numbers.
+
+## The evaluation questions
+
+`eval/questions.toml` has 15 questions, 11 that the text answers and 4 that it does not (`not_covered`: a topic of another subpart, a legal question, two near misses such as the maximum height of a portable ladder). I wrote them from the text of the rules, not from what the search returns, so they are not biased to what already works. Each answerable question lists the sections that answer it and some words or numbers that a correct answer must contain (`6 feet`). Ten questions are `dev`, to tune the system on, and five are `test` (every third question in the file), which will be read once, at the end of Stage 5.
+
+```sh
+uv run csrag eval-check     # 15 questions are fine: dev 10, test 5; answerable 11, not covered 4
+```
+
+`eval-check` finds repeated ids, answerable questions without sections or facts, sections that do not exist in the text, and unknown fields. A test also checks the real file, so CI fails on a bad question.
+
+What this is not: 15 questions are too few for percentages, and nothing has been run against them yet. They are a start; Stage 5 grows the set to about 40 and measures where the right section ranks for each way of searching, whether the citations are right, whether the key facts appear, and whether the assistant refuses when it should.
 
 ## Requirements
 

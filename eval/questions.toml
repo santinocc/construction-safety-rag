@@ -1,0 +1,32 @@
+# The evaluation questions. I write them from the text of the regulations (`uv run csrag sections
+# 1926.502` prints a section), not from what the search returns, so the set is not biased to what
+# already works. Check the file at any time with:  uv run csrag eval-check
+#
+# One block per question. The fields:
+#   id                a short unique name, such as "top-rail-height"
+#   text              the question, as a person would ask it
+#   kind              "answerable": the text answers it | "not_covered": it does not
+#   split             "dev": used to tune the system | "test": looked at once, at the end
+#   expected_sections the sections that answer it, such as ["1926.502(b)(1)"] (answerable only).
+#                     A section that was cut into parts, "(part 2)", counts as itself.
+#   key_facts         words or numbers the answer must contain, such as ["42 inches"]
+#                     (answerable only; the match ignores upper and lower case)
+#   notes             optional: why this question is here, or what is tricky about it
+#
+# Example (remove the # signs and change it to start):
+#
+# [[question]]
+# id = "top-rail-height"
+# text = "How high must the top rail of a guardrail be?"
+# kind = "answerable"
+# split = "dev"
+# expected_sections = ["1926.502(b)(1)"]
+# key_facts = ["42 inches"]
+# notes = "plain fact with a number"
+#
+# [[question]]
+# id = "crane-inspection"
+# text = "How should a crane be inspected?"
+# kind = "not_covered"
+# split = "dev"
+# notes = "cranes are in another subpart that this project does not load"

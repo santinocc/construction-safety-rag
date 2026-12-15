@@ -11,6 +11,12 @@ from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
 from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
+from construction_safety_rag.evalset import (
+    EvalSetError,
+    check_questions,
+    known_sections,
+    load_questions,
+)
 from construction_safety_rag.llm import LLM, LLMError, groq_from_env
 from construction_safety_rag.parser import load_sections
 from construction_safety_rag.retrieval import hybrid_search, vector_search
@@ -54,6 +60,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
 
+    check = commands.add_parser("eval-check", help="check the file of evaluation questions")
+    check.add_argument(
+        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+    )
+    check.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    check.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
     ask = commands.add_parser("ask", help="ask a question and get an answer with citations")
     ask.add_argument("question", help="the question, in quotes")
     ask.add_argument("--top-k", type=int, default=TOP_K, help="how many sections to send")
@@ -93,6 +110,26 @@ def run_sections(section: str | None, date: str, directory: Path) -> int:
             return 0
     print(f"no section {section!r}: run `csrag sections` to see the list", file=sys.stderr)
     return 1
+
+
+def run_eval_check(file: Path, date: str, directory: Path) -> int:
+    try:
+        questions = load_questions(file)
+    except EvalSetError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    problems = check_questions(questions, known_sections(load_sections(directory, date)))
+    for problem in problems:
+        print(f"problem: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    dev = sum(question.split == "dev" for question in questions)
+    answerable = sum(question.kind == "answerable" for question in questions)
+    print(
+        f"{len(questions)} questions are fine: dev {dev}, test {len(questions) - dev}; "
+        f"answerable {answerable}, not covered {len(questions) - answerable}"
+    )
+    return 0
 
 
 def make_embedder() -> Embedder:
@@ -182,6 +219,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_sections(args.section, args.date, args.directory)
     if args.command == "index":
         return run_index(args.date, args.directory)
+    if args.command == "eval-check":
+        return run_eval_check(args.file, args.date, args.directory)
     if args.command == "ask":
         return run_ask(args.question, args.top_k, args.date, args.directory, args.retrieval)
     parser.print_help()

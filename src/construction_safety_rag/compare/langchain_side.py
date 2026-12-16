@@ -6,12 +6,16 @@ are loaded into those tables, with the same embedding model, and found again fro
 
 from collections.abc import Sequence
 
+from langchain_classic.retrievers import EnsembleRetriever
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
+from langchain_core.retrievers import BaseRetriever
 from langchain_postgres import PGVector
+from pydantic import ConfigDict
 from sqlalchemy.exc import SQLAlchemyError
 
-from construction_safety_rag.bm25 import Hit
+from construction_safety_rag.bm25 import Hit, Index, search
 from construction_safety_rag.chunks import passage_text
 from construction_safety_rag.db import DatabaseError
 from construction_safety_rag.embeddings import Embedder, Vector
@@ -128,6 +132,51 @@ def vector_hits(store: PGVector, question: str, top_k: int) -> list[Hit]:
     """
     results = store.similarity_search_with_score(question, k=top_k)
     return [hit_from_document(document, 1 - distance) for document, distance in results]
+
+
+class Bm25Retriever(BaseRetriever):
+    """Our BM25 search, in the shape LangChain asks for, so that its ensemble can use it.
+
+    A LangChain retriever is anything with `invoke(question)` that returns Documents. LangChain's
+    own BM25 packages are not used: `rank-bm25` has had no release since 2022, and ours is the one
+    the rest of the project (and its tests) already rely on.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)  # `Index` is not a pydantic type
+
+    index: Index
+    k: int = 20
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+    ) -> list[Document]:
+        return [to_document(hit.chunk) for hit in search(self.index, query, self.k)]
+
+
+def langchain_hybrid(
+    vector_retriever: BaseRetriever, keyword_retriever: BaseRetriever
+) -> EnsembleRetriever:
+    """LangChain's hybrid search: the two retrievers joined by reciprocal rank fusion.
+
+    The vector retriever goes first. The two count the same (weights 0.5 and 0.5), the fusion
+    constant is 60 as in our own `rrf`, and two results are the same chunk when they have the same
+    "path" (by default the library compares the whole text).
+    """
+    return EnsembleRetriever(
+        retrievers=[vector_retriever, keyword_retriever],
+        weights=[0.5, 0.5],
+        c=60,
+        id_key="path",
+    )
+
+
+def hybrid_hits(retriever: BaseRetriever, question: str, top_k: int) -> list[Hit]:
+    """The best `top_k` chunks of a retriever, as our Hits, best first.
+
+    A retriever returns Documents in order but without scores, so every Hit gets the score 0.0:
+    only its place in the list means something.
+    """
+    return [hit_from_document(document, 0.0) for document in retriever.invoke(question)[:top_k]]
 
 
 def _first_line(error: Exception) -> str:

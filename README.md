@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 to 4 of the plan are done. This list shows only what is actually done.
+Stages 0 to 4 of the plan are done and Stage 5 has started. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -24,9 +24,14 @@ Stage 4 (LangChain and LlamaIndex, optional group `frameworks`):
 
 - [x] the same retrieval rebuilt with LangChain and with LlamaIndex, each with its own pgvector store, our embedding model and our BM25, and `csrag compare-index --framework {langchain,llamaindex}`. Compared with my own code on the 8 answerable `dev` questions (see "LangChain and LlamaIndex"). The comparison looks at retrieval only, not at the quality of the answers
 
+Stage 5 (the full evaluation, in progress):
+
+- [x] the evaluation set grew to 36 questions (see "The evaluation questions") and has a new kind, `ambiguous`
+- [x] `csrag eval-retrieval`: where the right section ranks for each way of searching, with confidence intervals, and what the "not covered" check does. It uses no language model, so it costs nothing. The first results are in "Measuring the retrieval"
+
 Not done yet:
 
-- [ ] Stage 5: the full evaluation: more questions, metrics for each way of searching, and tracing
+- [ ] Stage 5, the rest: the answers (key facts, citations, refusals) measured with Groq, comparing embedding models and Groq models, explanation levels, tracing, and reading the test questions once
 - [ ] Stage 6: an agent with tools, memory and guardrails
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -108,71 +113,45 @@ uv run csrag index             # about 25 seconds: 722 chunks embedded and store
 
 ## The evaluation questions
 
-`eval/questions.toml` has 15 questions, 11 that the text answers and 4 that it does not (`not_covered`: a topic of another subpart, a legal question, two near misses such as the maximum height of a portable ladder). I wrote them from the text of the rules, not from what the search returns, so they are not biased to what already works. Each answerable question lists the sections that answer it and some words or numbers that a correct answer must contain (`6 feet`). Ten questions are `dev`, to tune the system on, and five are `test` (every third question in the file), which will be read once, at the end of Stage 5.
+`eval/questions.toml` has 36 questions, written by me from the text of the rules, not from what the search returns, so they are not biased to what already works. There are three kinds:
+
+- `answerable` (24): the text answers it. It lists the sections that answer it and some words or numbers that a correct answer must contain (`6 feet`).
+- `ambiguous` (2): the answer depends on the case, such as "at what height does fall protection start?" (6 feet at an edge, 10 on a scaffold, 24 on a fixed ladder). It lists one section and one key fact for each case, at least two.
+- `not_covered` (10): the text does not answer it. Some are about other subparts (lasers, cranes, fire extinguishers), others are near misses: a question that sounds covered but is not (the text mentions corrosive substances only to protect scaffold ropes, and says nothing about a job hazard analysis).
+
+Twenty-four questions are `dev`, to tune the system on, and 12 are `test` (every third question in the file), which will be read once, at the end of Stage 5.
 
 ```sh
-uv run csrag eval-check     # 15 questions are fine: dev 10, test 5; answerable 11, not covered 4
+uv run csrag eval-check     # 36 questions are fine: dev 24, test 12; answerable 24, ambiguous 2, not covered 10
 ```
 
-`eval-check` finds repeated ids, answerable questions without sections or facts, sections that do not exist in the text, and unknown fields. A test also checks the real file, so CI fails on a bad question.
+`eval-check` finds repeated ids, answerable and ambiguous questions without sections or facts, ambiguous ones with only one case, sections that do not exist in the text, and unknown fields. A test also checks the real file, so CI fails on a bad question.
 
-What this is not: 15 questions are too few for percentages, and nothing has been run against them yet. They are a start; Stage 5 grows the set to about 40 and measures where the right section ranks for each way of searching, whether the citations are right, whether the key facts appear, and whether the assistant refuses when it should.
+What this is not: 36 questions are still few for percentages, so the results below come as counts with intervals. Stage 5 grows the set towards 40 and measures the answers too.
 
-## LangChain and LlamaIndex
-
-Stage 4 rebuilds the retrieval (not the whole assistant) with the two best-known libraries, to see what they give and what they decide for me. Both are an optional group of dependencies that CI does not install (their tests are skipped without it):
+## Measuring the retrieval
 
 ```sh
-uv sync --group embeddings --group frameworks   # the frameworks add about 100 MB
-uv run csrag compare-index --framework langchain     # 722 chunks into LangChain's own tables
-uv run csrag compare-index --framework llamaindex    # 722 chunks into the table data_osha_1926
+uv run csrag eval-retrieval                      # the dev questions, the three ways of searching
+uv run csrag eval-retrieval --modes bm25         # no database needed
+uv run csrag eval-retrieval --split test --final # only once, at the very end
 ```
 
-The code is in `src/construction_safety_rag/compare/`, imported only by that command and its tests. Pinned versions: `langchain-core` 1.8.5, `langchain-postgres` 0.0.19, `langchain-classic` 1.1.0, `llama-index-core` 0.14.26, `llama-index-vector-stores-postgres` 0.10.0.
+It prints, for each answerable or ambiguous question, the rank of the section that answers it (`>20` if it is not in the first 20), and for each way of searching: how many questions have the right section first (`hit@1`), among the 4 chunks that go to the model (`hit@4`) and among the first 20, as a count with its 95% Wilson interval, and the mean reciprocal rank (MRR). For an ambiguous question the rank is that of the first case found. It uses no language model, so it is free and gives the same numbers every time. The test questions are protected: they need `--final`.
 
-How each one is used:
+The first results, on the 18 answerable and ambiguous `dev` questions (before any tuning):
 
-- **Vector search:** each library uses its own pgvector store. Neither can read my `chunks` table, so the same 722 chunks are loaded again into its own tables, with the same model (my embedder is wrapped inside each library, so the e5 `query: ` and `passage: ` prefixes are kept). `chunks` is not touched.
-- **Keyword search:** my own BM25, wrapped as a retriever of each library. Their BM25 packages are not used (`rank-bm25` has had no release since 2022; LlamaIndex's needs `bm25s`).
-- **Hybrid search:** LangChain's `EnsembleRetriever` and LlamaIndex's `QueryFusionRetriever`, both with reciprocal rank fusion.
-- **Written by me, the rest by Claude Code:** the glue that turns a chunk into the library's document and back (`to_document`, `hit_from_document`, `to_node`, `hit_from_node`) and the two functions that build the hybrid retrievers.
+```
+    bm25  hit@1 3/18 (6%-39%)  hit@4 6/18 (16%-56%)  hit@20 11/18 (39%-80%)  MRR 0.27
+  vector  hit@1 2/18 (3%-33%)  hit@4 10/18 (34%-75%)  hit@20 15/18 (61%-94%)  MRR 0.32
+  hybrid  hit@1 5/18 (12%-51%)  hit@4 9/18 (29%-71%)  hit@20 14/18 (55%-91%)  MRR 0.41
+```
 
-### What I measured
+What this says, and what it does not:
 
-The rank of the section that answers the question, among the best 20 (`>20` means it was not there). Only the 8 answerable `dev` questions, so this is an observation, not a statistic. It was measured with a script that is not in the repository: Stage 5 brings the measurement into the code.
-
-| question | my bm25 | my vector | my hybrid | LangChain vector | LangChain hybrid | LlamaIndex vector | LlamaIndex hybrid |
-|---|---|---|---|---|---|---|---|
-| fall-protection-height | 1 | 2 | 1 | 2 | 1 | 2 | 1 |
-| excavation-no-protection-depth | 2 | 4 | 1 | 4 | 2 | 4 | 2 |
-| trench-exit | 13 | 2 | 2 | 2 | 2 | 2 | 2 |
-| hard-hat | 1 | 2 | 1 | 2 | 1 | 2 | 1 |
-| utility-lines-near-dig | >20 | 10 | 18 | 10 | 18 | 10 | 18 |
-| stair-rails | >20 | 14 | >20 | 14 | >20 | 14 | >20 |
-| guardrail-rails | 3 | 2 | 1 | 2 | 1 | 2 | 1 |
-| carry-load-on-ladder | 5 | 2 | 2 | 2 | 1 | 2 | 1 |
-
-- The vector search gives the same ranks in all three, in every row: same chunks, same model, same prefixes. That is the check that the wrappers change nothing.
-- The two hybrids agree with each other in every row, and differ from mine in two rows. Both are exact ties of the fusion score: I put the chunk with the better BM25 rank first, the libraries put the one from the retriever listed first. Neither choice is wrong, but the library made it for me without saying so.
-- All three hybrids miss the same two questions (ranks 18 and past 20). That is about the words of the question and of the text, not about the fusion: it is for Stage 5.
-- Size: my own vector and hybrid search is 21 lines of code (without blanks, comments and docstrings). The LangChain module is 87 (28 for the glue and the hybrid retriever) and the LlamaIndex one is 113 (39). The libraries added 24 and 39 packages to the environment (44 and 66 in all). They needed more code than mine, not less, because the pieces already existed and had to be wrapped, and then checked to see that the library had not changed them. This would be different in a project that started with one of them.
-
-### What the libraries decided without telling me
-
-Each of these was found because a test failed or a number looked wrong, and each now has a test.
-
-- **`pgvector` version.** `langchain-postgres` 0.0.19 asks for `pgvector` below 0.4, but my code needs 0.5.1 (it imports `Vector`, which 0.3.6 does not have). `[tool.uv] override-dependencies` forces 0.5.1. It works in the tests and in the real run, but it is me overruling their limit, not something they support.
-- **LangChain keeps one row id for the whole table.** With the chunk path as the id, a second collection with the same chunks found the ids taken and its rows stayed in the first collection, with no error. The id is now `<collection>/<path>`.
-- **LangChain raises a bare `Exception` when the database is down**, so my wrapper has to catch `Exception` for that one case.
-- **LangChain's ensemble tells two results apart by their text**, unless `id_key` is set. With the default, the same chunk found by both searches could be counted twice, with no error. I set `id_key="path"`.
-- **LlamaIndex embeds a node's metadata together with its text** (`path: ...` in front). The vectors would not be mine, and nothing would show it. The keys are excluded from the embedded text, and a test checks that what is embedded is exactly my `passage_text`.
-- **LlamaIndex's fusion needs a language model object to be built**, even when it never calls one: without it, it raises an `ImportError` about OpenAI's package. I give it a mock and ask for one query (`num_queries=1`).
-- **LlamaIndex's fusion returns only 2 results by default** (`similarity_top_k`), with no warning.
-- **In reciprocal rank fusion mode LlamaIndex ignores the weights**: the constant is fixed at 60 and both sides count the same. It tells two results apart by a hash of text and metadata.
-- **LlamaIndex does not fail when the database is down at the time the index is made.** It logs `PG Setup: Error creating tables` and goes on; the error comes at the first search.
-- **LlamaIndex adds rows even when the node id is already there**, so storing twice makes two copies. My code deletes the rows of those ids first.
-
-What this does not do: it does not compare the answers (the model, the prompt and the citation check are the same code in all three, and answer quality is Stage 5), and it does not use the parts of the libraries that are not retrieval (LangGraph, which is for the agent of Stage 6, or tracing with LangSmith).
+- Hybrid puts the right section first more often and has the best MRR, but the intervals of the three overlap a lot: with 18 questions, no way of searching can be called better than another. Among the 4 chunks that reach the model, vector (10 of 18) and hybrid (9 of 18) are the same.
+- Seven questions have the right section outside the first 4 for all three ways of searching (`utility-lines-near-dig`, `stair-rails`, `scaffold-max-weight`, `scaffold-blocks-only-access`, `excavation-guardrails`, `thin-planks`, `access-not-a-stairway`), and `thin-planks` is outside the first 20 for all three. These are questions whose words are far from the rule (the rule says "capable of supporting 4 times the maximum intended load", the question says "thin planks"). It is the list to look at before anything is tuned.
+- **The "not covered" check does not work on this set.** The best BM25 score of the 6 not-covered `dev` questions goes from 9.7 to 21.2, and of the answerable ones from 8.6 to 27.2: the scores overlap, no limit separates them, and the current limit (7.0) stops 0 of the 6. Words like "fire", "welding" and "protection" are in the text, so questions about other subjects share them. This was suspected in Stage 2 and is now measured. It means that the only protection against answering a question the text does not cover is the model refusing and the check of its citations, and the answers (next step of Stage 5) are where that will be measured.
 
 ## Requirements
 

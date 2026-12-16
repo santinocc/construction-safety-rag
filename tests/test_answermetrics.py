@@ -95,3 +95,7 @@ def test_answering_is_right_for_a_covered_question_and_refusing_for_the_others(
 def test_an_unknown_kind_is_an_error() -> None:
     with pytest.raises(ValueError, match="unknown kind 'magic'"):
         refusal_correct("magic", True)
+
+
+def test_facts_found_ignores_no_break_spaces_and_hyphens() -> None:
+    assert facts_found("a drop of 6\u202ffeet or a cave\u2011in", ["6 feet", "cave-in"]) == 2

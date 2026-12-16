@@ -1,8 +1,18 @@
 """Judging an answer against what the question says it should have: facts, citations, refusal."""
 
+import unicodedata
 from collections.abc import Sequence
 
 from construction_safety_rag.evalset import COVERED, KINDS, matches
+
+
+def _plain(text: str) -> str:
+    """The text in lower case, with look-alike characters made plain.
+
+    NFKC turns a no-break space (U+00A0 or U+202F) into a space. It turns a non-breaking hyphen
+    (U+2011) into U+2010, a different hyphen from the "-" of a keyboard, so that is replaced too.
+    """
+    return unicodedata.normalize("NFKC", text).replace("\u2010", "-").lower()
 
 
 def facts_found(text: str, key_facts: Sequence[str]) -> int:
@@ -12,8 +22,8 @@ def facts_found(text: str, key_facts: Sequence[str]) -> int:
     is written (so "42  inches" or "42-inch" do not count). Each fact counts once, however many
     times it appears. No key facts give 0.
     """
-    lowered = text.lower()
-    return sum(fact.lower() in lowered for fact in key_facts)
+    plain = _plain(text)
+    return sum(_plain(fact) in plain for fact in key_facts)
 
 
 def expected_cited(citations: Sequence[str], expected_sections: Sequence[str]) -> int:

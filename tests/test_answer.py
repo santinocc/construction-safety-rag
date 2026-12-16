@@ -151,6 +151,22 @@ def test_a_part_name_keeps_its_parentheses() -> None:
     assert clean_citation("[1926.450(b) (part 2)]") == "1926.450(b) (part 2)"
 
 
+def test_a_heading_after_the_brackets_is_removed() -> None:
+    assert clean_citation("[1926.502(b)(1)] Guardrail systems") == "1926.502(b)(1)"
+
+
+def test_the_heading_of_a_part_of_an_appendix_is_removed() -> None:
+    cited = (
+        "[(Non-mandatory) Appendix A to Subpart L of Part 1926 (part 8)] Scaffold Specifications"
+    )
+
+    assert clean_citation(cited) == "(Non-mandatory) Appendix A to Subpart L of Part 1926 (part 8)"
+
+
+def test_a_bracket_in_the_heading_does_not_change_the_citation() -> None:
+    assert clean_citation("[a] heading [x]") == "a"
+
+
 def test_parse_answer_cleans_the_citations() -> None:
     raw = reply(citations=["[a]", " b ", "c"])
 
@@ -189,8 +205,25 @@ def test_a_citation_must_match_the_whole_path() -> None:
     assert check_citations(["1926.502(b)"], [hit("1926.502(b)(1)")]) == ["1926.502(b)"]
 
 
-def test_a_part_of_a_chunk_is_a_different_path() -> None:
-    assert check_citations(["1926.450(b)"], [hit("1926.450(b) (part 2)")]) == ["1926.450(b)"]
+def test_a_section_is_found_among_the_parts_that_were_sent() -> None:
+    assert check_citations(["1926.450(b)"], [hit("1926.450(b) (part 2)")]) == []
+
+
+def test_a_part_that_was_not_sent_is_not_found() -> None:
+    assert check_citations(["1926.450(b) (part 2)"], [hit("1926.450(b)")]) == [
+        "1926.450(b) (part 2)"
+    ]
+    assert check_citations(["1926.450(b) (part 3)"], [hit("1926.450(b) (part 2)")]) == [
+        "1926.450(b) (part 3)"
+    ]
+
+
+def test_a_longer_citation_than_the_path_is_not_found() -> None:
+    assert check_citations(["1926.450(b)(1)"], [hit("1926.450(b)")]) == ["1926.450(b)(1)"]
+
+
+def test_another_section_with_parts_is_not_found() -> None:
+    assert check_citations(["1926.450(b)"], [hit("1926.450(bb) (part 1)")]) == ["1926.450(b)"]
 
 
 # answer_question
@@ -396,3 +429,12 @@ def test_a_citation_must_be_one_the_retriever_found() -> None:
     )
 
     assert answer.problems == ("it cites sections that were not in the text sent: 1926.502(b)(1)",)
+
+
+def test_the_section_of_a_part_that_was_sent_is_not_a_problem() -> None:
+    chunks = [chunk("1926.450(b) (part 2)", "rail")]
+    llm = FakeLLM(reply(True, "A rail.", ["1926.450(b)"]))
+
+    answer = answer_question("rail", Index(chunks), llm, min_score=0)
+
+    assert answer.problems == ()

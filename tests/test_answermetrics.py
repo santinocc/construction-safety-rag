@@ -18,9 +18,14 @@ def test_each_fact_counts_once_however_often_it_appears() -> None:
     assert facts_found("42 inches, yes 42 inches", ["42 inches"]) == 1
 
 
-def test_a_fact_is_a_piece_of_text_as_it_is_written() -> None:
+def test_spaces_and_hyphens_do_not_matter() -> None:
+    assert facts_found("42  inches", ["42 inches"]) == 1
+    assert facts_found("a guard-rail and personal fall-arrest", ["guardrail", "fall arrest"]) == 2
+    assert facts_found("a guardrail and a fall\narrest", ["guard-rail", "fall-arrest"]) == 2
+
+
+def test_another_form_of_the_word_does_not_match() -> None:
     assert facts_found("a 42-inch rail", ["42 inches"]) == 0
-    assert facts_found("42  inches", ["42 inches"]) == 0
 
 
 def test_a_fact_inside_a_longer_word_counts() -> None:

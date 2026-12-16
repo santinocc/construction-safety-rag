@@ -93,11 +93,6 @@ def known_sections(sections: Sequence[Section]) -> set[str]:
     }
 
 
-def matches(expected: str, chunk_path: str) -> bool:
-    """Whether a chunk answers for an expected section: the same path, or one of its parts."""
-    return chunk_path == expected or chunk_path.startswith(f"{expected} (part ")
-
-
 def check_questions(questions: Sequence[Question], known: Collection[str]) -> list[str]:
     """The problems in a set of questions, one message each, in the order of the questions.
 

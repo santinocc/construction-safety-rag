@@ -3,24 +3,28 @@
 import unicodedata
 from collections.abc import Sequence
 
-from construction_safety_rag.evalset import COVERED, KINDS, matches
+from construction_safety_rag.chunks import matches
+from construction_safety_rag.evalset import COVERED, KINDS
 
 
 def _plain(text: str) -> str:
-    """The text in lower case, with look-alike characters made plain.
+    """The text in lower case, without spaces or hyphens, and with look-alike characters made plain.
 
-    NFKC turns a no-break space (U+00A0 or U+202F) into a space. It turns a non-breaking hyphen
-    (U+2011) into U+2010, a different hyphen from the "-" of a keyboard, so that is replaced too.
+    "fall arrest", "fall-arrest" and "fallarrest" all give "fallarrest", so the way the model
+    spaces or hyphenates a word does not change a score. NFKC turns a no-break space (U+00A0 or
+    U+202F) into a space, and a non-breaking hyphen (U+2011) into U+2010, which goes too.
     """
-    return unicodedata.normalize("NFKC", text).replace("\u2010", "-").lower()
+    text = unicodedata.normalize("NFKC", text).lower()
+    return "".join(char for char in text if not char.isspace() and char not in "-\u2010")
 
 
 def facts_found(text: str, key_facts: Sequence[str]) -> int:
     """How many of the key facts appear in the text, ignoring upper and lower case.
 
-    A key fact is a piece of text, such as "42 inches": it appears when the text contains it as it
-    is written (so "42  inches" or "42-inch" do not count). Each fact counts once, however many
-    times it appears. No key facts give 0.
+    A key fact is a piece of text, such as "42 inches": it appears when the text contains it,
+    whatever the spaces and hyphens ("42  inches" and "fall-arrest" match "42 inches" and "fall
+    arrest"), but not another form of the word ("42-inch" does not match "42 inches"). Each fact
+    counts once, however many times it appears. No key facts give 0.
     """
     plain = _plain(text)
     return sum(_plain(fact) in plain for fact in key_facts)

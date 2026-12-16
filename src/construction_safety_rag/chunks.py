@@ -72,3 +72,11 @@ def passage_text(chunk: Chunk) -> str:
     often do not.
     """
     return f"{chunk.heading}\n{chunk.text}"
+
+
+def matches(expected: str, chunk_path: str) -> bool:
+    """Whether a chunk answers for a section: the same path, or one of its parts.
+
+    The parts of a long section are named "<section> (part 1)", "<section> (part 2)" and so on.
+    """
+    return chunk_path == expected or chunk_path.startswith(f"{expected} (part ")

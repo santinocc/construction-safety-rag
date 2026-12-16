@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from construction_safety_rag.bm25 import Hit, Index, search
+from construction_safety_rag.chunks import matches
 from construction_safety_rag.llm import LLM
 
 # Finds the chunks for a question: gets the question and how many to return, best first.
@@ -81,14 +82,25 @@ def format_context(hits: Sequence[Hit]) -> str:
 
 
 def clean_citation(citation: str) -> str:
-    """A citation without the spaces and the pair of square brackets the model may add.
+    """A citation without the spaces, the square brackets and the heading the model may add.
 
-    "[1926.502(b)(1)]" and " [1926.502(b)(1)] " both give "1926.502(b)(1)". A bracket that has no
-    partner, or one inside the text, stays: only a pair around the whole citation goes.
+    "[1926.502(b)(1)]" and " [1926.502(b)(1)] " both give "1926.502(b)(1)", and so does
+    "[1926.502(b)(1)] Guardrail systems": the excerpts are shown to the model as "[path] heading",
+    and it sometimes copies the heading too. Only the first pair of brackets that opens the
+    citation is taken off, with what follows it; a bracket that has no partner, or one inside the
+    text, stays.
     """
     citation = citation.strip()
-    if citation.startswith("[") and citation.endswith("]"):
-        citation = citation[1:-1]
+    if citation.startswith("["):
+        depth = 0
+        for position, char in enumerate(citation):
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+                if depth == 0:
+                    citation = citation[1:position]
+                    break
     return citation.strip()
 
 
@@ -116,9 +128,14 @@ def parse_answer(raw: str) -> Answer:
 
 
 def check_citations(citations: Sequence[str], hits: Sequence[Hit]) -> list[str]:
-    """The cited paths that are not the path of any hit, in the order they were cited."""
-    known = {hit.chunk.path for hit in hits}
-    return [citation for citation in citations if citation not in known]
+    """The citations that no hit answers for, in the order they were cited.
+
+    A hit answers for a citation when its path is the citation or one of its parts: "1926.450(b)"
+    is found among the hits "1926.450(b) (part 2)", because a part is only how a long section was
+    cut. A citation longer than a path ("1926.450(b)(1)" when "1926.450(b)" was sent) is not found.
+    """
+    paths = [hit.chunk.path for hit in hits]
+    return [c for c in citations if not any(matches(c, path) for path in paths)]
 
 
 def answer_question(

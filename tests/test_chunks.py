@@ -1,6 +1,12 @@
 import pytest
 
-from construction_safety_rag.chunks import MAX_CHARS, build_chunks, chunk_key, split_by_size
+from construction_safety_rag.chunks import (
+    MAX_CHARS,
+    build_chunks,
+    chunk_key,
+    matches,
+    split_by_size,
+)
 from construction_safety_rag.models import Paragraph, Section
 from construction_safety_rag.parser import load_sections
 
@@ -154,3 +160,18 @@ def test_the_unprotected_sides_rule_is_one_chunk_that_says_six_feet() -> None:
 
     assert "6 feet (1.8 m) or more" in chunk.text
     assert chunk.heading == "Duty to have fall protection."
+
+
+# matches
+
+
+def test_a_section_matches_itself_and_its_parts() -> None:
+    assert matches("1926.502(b)(1)", "1926.502(b)(1)")
+    assert matches("1926.450(b)", "1926.450(b) (part 2)")
+
+
+def test_a_section_does_not_match_another_one() -> None:
+    assert not matches("1926.502(b)(1)", "1926.502(b)(2)")
+    assert not matches("1926.502(b)(1)", "1926.502(b)(10)")
+    assert not matches("1926.502(b)", "1926.502(b)(1)")
+    assert not matches("1926.502(b)(1) (part 2)", "1926.502(b)(1)")

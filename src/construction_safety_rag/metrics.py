@@ -3,7 +3,7 @@
 import math
 from collections.abc import Sequence
 
-from construction_safety_rag.evalset import matches
+from construction_safety_rag.chunks import matches
 
 
 def first_rank(expected: Sequence[str], paths: Sequence[str]) -> int | None:

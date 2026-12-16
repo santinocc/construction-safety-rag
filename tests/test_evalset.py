@@ -9,7 +9,6 @@ from construction_safety_rag.evalset import (
     check_questions,
     known_sections,
     load_questions,
-    matches,
 )
 from construction_safety_rag.parser import load_sections
 
@@ -150,21 +149,6 @@ def test_the_error_names_the_question_by_id_or_number(tmp_path: Path) -> None:
         load_questions(write(tmp_path, named))
     with pytest.raises(EvalSetError, match="question #1"):
         load_questions(write(tmp_path, unnamed))
-
-
-# matches
-
-
-def test_a_section_matches_itself_and_its_parts() -> None:
-    assert matches("1926.502(b)(1)", "1926.502(b)(1)")
-    assert matches("1926.450(b)", "1926.450(b) (part 2)")
-
-
-def test_a_section_does_not_match_another_one() -> None:
-    assert not matches("1926.502(b)(1)", "1926.502(b)(2)")
-    assert not matches("1926.502(b)(1)", "1926.502(b)(10)")
-    assert not matches("1926.502(b)", "1926.502(b)(1)")
-    assert not matches("1926.502(b)(1) (part 2)", "1926.502(b)(1)")
 
 
 # known_sections

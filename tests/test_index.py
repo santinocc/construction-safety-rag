@@ -97,3 +97,45 @@ def test_a_missing_embedding_library_is_an_error_and_stores_nothing(
     assert "error: the embedding library is not installed" in capsys.readouterr().err
     db.create_schema(connection)
     assert db.load_chunks(connection) == []
+
+
+class WideEmbedder:
+    """A fake with the 768 numbers of the bigger model."""
+
+    def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+        return [[1.0] + [0.0] * 767 for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [1.0] + [0.0] * 767
+
+
+def test_another_model_fills_its_own_table_and_leaves_the_first_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    connection: db.Connection,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    use(monkeypatch, connection, WideEmbedder())
+    monkeypatch.setenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-base")
+
+    code = cli.main(["index"])
+
+    assert code == 0
+    assert len(db.load_chunks(connection, table="chunks_e5_base")) > 500
+    assert "chunks_e5_base" in capsys.readouterr().out
+    db.create_schema(connection)
+    assert db.load_chunks(connection) == []
+
+
+def test_an_unknown_model_is_an_error_before_anything_is_stored(
+    monkeypatch: pytest.MonkeyPatch,
+    connection: db.Connection,
+    fake_embedder: Embedder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    use(monkeypatch, connection, fake_embedder)
+    monkeypatch.setenv("EMBEDDING_MODEL", "nope")
+
+    code = cli.main(["index"])
+
+    assert code == 1
+    assert "unknown embedding model" in capsys.readouterr().err

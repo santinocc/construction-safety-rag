@@ -15,7 +15,14 @@ from construction_safety_rag.answerreport import format_answer_summary, format_a
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
-from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
+from construction_safety_rag.embeddings import (
+    DEFAULT_TABLE,
+    Embedder,
+    EmbeddingError,
+    ModelSpec,
+    embedder_from_env,
+    spec_from_env,
+)
 from construction_safety_rag.evalanswers import TOKENS_PER_CALL, evaluate_answers, run_from_record
 from construction_safety_rag.evalretrieval import (
     DEPTH,
@@ -287,16 +294,18 @@ def run_eval_retrieval(
     try:
         questions = [question for question in load_questions(file) if question.split == split]
         connection = embedder = None
+        table = DEFAULT_TABLE
         if any(mode != "bm25" for mode in modes):
             connection = make_connection()
-            chunks = db.load_chunks(connection)  # the chunks that have vectors
+            table = make_spec().table
+            chunks = db.load_chunks(connection, table=table)  # the chunks that have vectors
             if not chunks:
                 raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
             embedder = make_embedder()
         else:
             chunks = build_chunks(load_sections(directory, date))
         index = Index(chunks)
-        retrievers = make_retrievers(modes, index, connection, embedder)
+        retrievers = make_retrievers(modes, index, connection, embedder, table)
         ranks = {mode: rank_questions(questions, retrievers[mode], depth) for mode in modes}
     except (EvalSetError, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -416,6 +425,12 @@ def make_embedder() -> Embedder:
     return embedder_from_env()
 
 
+def make_spec() -> ModelSpec:
+    """What the database needs to know about the embedding model that is in use."""
+    load_dotenv()
+    return spec_from_env()
+
+
 def make_connection() -> db.Connection:
     """A connection to the database named in DATABASE_URL (in the environment or the .env file)."""
     load_dotenv()
@@ -426,15 +441,19 @@ def run_index(date: str, directory: Path) -> int:
     try:
         chunks = build_chunks(load_sections(directory, date))
         connection = make_connection()  # first, so that a database that is down fails fast
+        spec = make_spec()
         embedder = make_embedder()
-        print(f"embedding {len(chunks)} chunks (the first run loads the model: about 20 seconds)")
+        print(
+            f"embedding {len(chunks)} chunks with {spec.name} "
+            "(the first run loads the model: about 20 seconds)"
+        )
         vectors = embedder.embed_passages([passage_text(chunk) for chunk in chunks])
-        db.create_schema(connection)
-        db.replace_chunks(connection, chunks, vectors)
+        db.create_schema(connection, spec.table, spec.dimensions)
+        db.replace_chunks(connection, chunks, vectors, table=spec.table, dimensions=spec.dimensions)
     except (db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    print(f"stored {len(chunks)} chunks in the database")
+    print(f"stored {len(chunks)} chunks in the table {spec.table!r}")
     return 0
 
 
@@ -477,15 +496,18 @@ def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index
     if retrieval == "bm25":
         return Index(build_chunks(load_sections(directory, date))), None
     connection = make_connection()
-    chunks = db.load_chunks(connection)
+    table = make_spec().table
+    chunks = db.load_chunks(connection, table=table)
     if not chunks:
         raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
     index = Index(chunks)
     embedder = make_embedder()
     if retrieval == "vector":
-        return index, lambda question, top_k: vector_search(question, connection, embedder, top_k)
+        return index, lambda question, top_k: vector_search(
+            question, connection, embedder, top_k, table
+        )
     return index, lambda question, top_k: hybrid_search(
-        question, index, connection, embedder, top_k
+        question, index, connection, embedder, top_k, table=table
     )
 
 

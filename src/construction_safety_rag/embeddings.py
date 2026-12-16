@@ -8,18 +8,54 @@ makes the dot product of two of them their cosine similarity.
 
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 MODEL_NAME = "intfloat/multilingual-e5-small"
 DIMENSIONS = 384  # the size of a vector of that model; the database column must match it
 QUERY_PREFIX = "query: "
 PASSAGE_PREFIX = "passage: "
+DEFAULT_TABLE = "chunks"  # where the vectors of the default model are kept
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """What the database needs to know about an embedding model.
+
+    The vectors of two models cannot share a table: their sizes differ, and the numbers of one
+    model mean nothing for another. So each model has its own table.
+    """
+
+    name: str
+    dimensions: int  # the size of a vector; the column of the table must match it
+    table: str  # the table that holds this model's vectors
+
+
+# The models the comparison covers. The table name is a fixed word chosen here, never text from
+# the user: it is put into SQL as an identifier.
+MODELS: dict[str, ModelSpec] = {
+    spec.name: spec
+    for spec in (
+        ModelSpec(MODEL_NAME, DIMENSIONS, DEFAULT_TABLE),
+        ModelSpec("intfloat/multilingual-e5-base", 768, "chunks_e5_base"),
+    )
+}
 
 Vector = list[float]
 
 
 class EmbeddingError(Exception):
     """The model could not be loaded. The message says what to do."""
+
+
+def model_spec(name: str) -> ModelSpec:
+    """The spec of a model we know. Raises EmbeddingError for any other name."""
+    try:
+        return MODELS[name]
+    except KeyError:
+        raise EmbeddingError(
+            f"unknown embedding model {name!r}: choose from {', '.join(MODELS)}"
+        ) from None
 
 
 class Embedder(Protocol):
@@ -66,6 +102,11 @@ class SentenceTransformerEmbedder:
 
     def embed_query(self, text: str) -> Vector:
         return self._encode([QUERY_PREFIX + text])[0]
+
+
+def spec_from_env(environ: Mapping[str, str] = os.environ) -> ModelSpec:
+    """The spec of the model named in EMBEDDING_MODEL, or of the default one."""
+    return model_spec(environ.get("EMBEDDING_MODEL") or MODEL_NAME)
 
 
 def embedder_from_env(environ: Mapping[str, str] = os.environ) -> Embedder:

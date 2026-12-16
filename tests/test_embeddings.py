@@ -8,12 +8,15 @@ import pytest
 from construction_safety_rag.embeddings import (
     DIMENSIONS,
     MODEL_NAME,
+    MODELS,
     PASSAGE_PREFIX,
     QUERY_PREFIX,
     Embedder,
     EmbeddingError,
     SentenceTransformerEmbedder,
     embedder_from_env,
+    model_spec,
+    spec_from_env,
 )
 
 
@@ -183,3 +186,37 @@ def test_the_real_model_ranks_the_matching_passage_first() -> None:
     assert len(question) == DIMENSIONS
     assert math.isclose(dot(question, question), 1.0, rel_tol=1e-4)
     assert dot(question, rail) > dot(question, soup)
+
+
+# the models we know
+
+
+def test_the_default_model_keeps_its_vectors_in_the_chunks_table() -> None:
+    spec = model_spec(MODEL_NAME)
+
+    assert (spec.dimensions, spec.table) == (DIMENSIONS, "chunks")
+
+
+def test_a_bigger_model_has_a_table_and_a_vector_size_of_its_own() -> None:
+    spec = model_spec("intfloat/multilingual-e5-base")
+
+    assert (spec.dimensions, spec.table) == (768, "chunks_e5_base")
+
+
+def test_every_model_has_its_own_table() -> None:
+    tables = [spec.table for spec in MODELS.values()]
+
+    assert len(set(tables)) == len(tables)
+
+
+def test_an_unknown_model_lists_the_ones_that_are_known() -> None:
+    with pytest.raises(EmbeddingError, match="unknown embedding model 'nope'.*multilingual-e5"):
+        model_spec("nope")
+
+
+def test_the_spec_comes_from_the_environment_or_the_default() -> None:
+    assert spec_from_env({}).name == MODEL_NAME
+    assert spec_from_env({"EMBEDDING_MODEL": ""}).name == MODEL_NAME
+    assert spec_from_env({"EMBEDDING_MODEL": "intfloat/multilingual-e5-base"}).table == (
+        "chunks_e5_base"
+    )

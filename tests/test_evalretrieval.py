@@ -138,7 +138,8 @@ def test_the_summary_gives_counts_with_intervals_and_mrr() -> None:
     summary = format_summary({"bm25": [1, None]}, depth=20)
 
     assert (
-        summary == "    bm25  hit@1 1/2 (9%-91%)  hit@4 1/2 (9%-91%)  hit@20 1/2 (9%-91%)  MRR 0.50"
+        summary == "    bm25  hit@1 1/2 (9%-91%)  hit@4 1/2 (9%-91%)  hit@8 1/2 (9%-91%)"
+        "  hit@20 1/2 (9%-91%)  MRR 0.50"
     )
 
 
@@ -147,6 +148,7 @@ def test_the_summary_cuts_at_the_chunks_sent_to_the_model() -> None:
 
     assert "hit@1 1/4" in summary
     assert "hit@4 2/4" in summary
+    assert "hit@8 4/4" in summary
     assert "hit@20 4/4" in summary
 
 
@@ -239,3 +241,7 @@ def test_a_connection_without_an_embedder_is_not_enough() -> None:
 def test_an_unknown_mode_is_an_error() -> None:
     with pytest.raises(ValueError, match="unknown mode 'magic'"):
         make_retrievers(["magic"], Index([]), object(), object())  # type: ignore[arg-type]
+
+
+def test_summary_leaves_out_the_wider_cut_off_when_the_depth_does_not_go_past_it() -> None:
+    assert "hit@8" not in format_summary({"bm25": [1, 4]}, depth=6)

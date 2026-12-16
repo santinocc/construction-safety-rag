@@ -3,7 +3,7 @@
 from construction_safety_rag import db
 from construction_safety_rag.answer import TOP_K
 from construction_safety_rag.bm25 import Hit, Index, search
-from construction_safety_rag.embeddings import Embedder
+from construction_safety_rag.embeddings import DEFAULT_TABLE, Embedder
 from construction_safety_rag.fusion import rrf
 
 # How many chunks each search returns before they are combined. If each returned only `top_k`,
@@ -12,10 +12,14 @@ POOL = 20
 
 
 def vector_search(
-    question: str, connection: db.Connection, embedder: Embedder, top_k: int = TOP_K
+    question: str,
+    connection: db.Connection,
+    embedder: Embedder,
+    top_k: int = TOP_K,
+    table: str = DEFAULT_TABLE,
 ) -> list[Hit]:
-    """The chunks closest in meaning to the question, by the vectors in the database."""
-    return db.nearest(connection, embedder.embed_query(question), top_k)
+    """The chunks closest in meaning to the question, by the vectors in the `table`."""
+    return db.nearest(connection, embedder.embed_query(question), top_k, table=table)
 
 
 def hybrid_search(
@@ -25,6 +29,7 @@ def hybrid_search(
     embedder: Embedder,
     top_k: int = TOP_K,
     pool: int = POOL,
+    table: str = DEFAULT_TABLE,
 ) -> list[Hit]:
     """The best `top_k` chunks by the words (BM25) and the meaning (vectors) together.
 
@@ -32,5 +37,5 @@ def hybrid_search(
     that both lists like comes first, and one that only a list likes can still make it.
     """
     keyword_hits = search(index, question, pool)
-    vector_hits = db.nearest(connection, embedder.embed_query(question), pool)
+    vector_hits = db.nearest(connection, embedder.embed_query(question), pool, table=table)
     return rrf([keyword_hits, vector_hits])[:top_k]

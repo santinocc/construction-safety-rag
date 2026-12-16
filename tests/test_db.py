@@ -297,3 +297,61 @@ def test_the_ranking_is_by_direction_not_by_length_or_distance(connection: db.Co
     hits = db.nearest(connection, padded(1, 0), 3)
 
     assert [hit.chunk.path for hit in hits] == ["D", "C", "A"]
+
+
+# one table for each embedding model
+
+SMALL_TABLE = "chunks_small"
+SMALL_DIMENSIONS = 3
+
+
+def test_a_model_with_other_vectors_has_a_table_of_its_own(connection: db.Connection) -> None:
+    db.create_schema(connection)
+    db.create_schema(connection, table=SMALL_TABLE, dimensions=SMALL_DIMENSIONS)
+
+    db.replace_chunks(
+        connection, [chunk("a")], [[1.0, 0.0, 0.0]], table=SMALL_TABLE, dimensions=SMALL_DIMENSIONS
+    )
+
+    assert [c.path for c in db.load_chunks(connection, table=SMALL_TABLE)] == ["a"]
+    assert db.load_chunks(connection) == []
+
+
+def test_each_table_checks_the_size_of_its_own_vectors(connection: db.Connection) -> None:
+    db.create_schema(connection, table=SMALL_TABLE, dimensions=SMALL_DIMENSIONS)
+
+    with pytest.raises(ValueError, match="needs 3"):
+        db.replace_chunks(
+            connection,
+            [chunk("a")],
+            [[0.1] * DIMENSIONS],
+            table=SMALL_TABLE,
+            dimensions=SMALL_DIMENSIONS,
+        )
+
+
+def test_the_nearest_chunks_come_from_the_table_that_is_asked(connection: db.Connection) -> None:
+    db.create_schema(connection, table=SMALL_TABLE, dimensions=SMALL_DIMENSIONS)
+    both = [chunk("x"), chunk("y")]
+    db.replace_chunks(
+        connection,
+        both,
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        table=SMALL_TABLE,
+        dimensions=SMALL_DIMENSIONS,
+    )
+
+    hits = db.nearest(connection, [0.0, 1.0, 0.0], 1, table=SMALL_TABLE)
+
+    assert [hit.chunk.path for hit in hits] == ["y"]
+
+
+def test_a_table_name_is_quoted_and_never_run_as_a_statement(connection: db.Connection) -> None:
+    db.create_schema(connection)
+    odd = "t; DROP TABLE chunks; --"
+
+    db.create_schema(connection, odd, 3)
+    db.replace_chunks(connection, [chunk("a")], [[1.0, 0.0, 0.0]], table=odd, dimensions=3)
+
+    assert [c.path for c in db.load_chunks(connection, table=odd)] == ["a"]
+    assert count(connection) == 0  # `chunks` is still there, and empty

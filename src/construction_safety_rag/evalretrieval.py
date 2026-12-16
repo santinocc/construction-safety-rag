@@ -8,17 +8,22 @@ from collections.abc import Mapping, Sequence
 from construction_safety_rag import db
 from construction_safety_rag.answer import MIN_SCORE, TOP_K, Retriever
 from construction_safety_rag.bm25 import Index, search
-from construction_safety_rag.embeddings import Embedder
+from construction_safety_rag.embeddings import DEFAULT_TABLE, Embedder
 from construction_safety_rag.evalset import COVERED, Question
 from construction_safety_rag.metrics import first_rank, hits_at, mrr, wilson_interval
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
 MODES = ("bm25", "vector", "hybrid")
+WIDER_K = 8  # a second cut-off to look at: what sending twice as many chunks would give
 DEPTH = 20  # how many chunks each search returns: the "hit@20" of the summary
 
 
 def make_retrievers(
-    modes: Sequence[str], index: Index, connection: db.Connection | None, embedder: Embedder | None
+    modes: Sequence[str],
+    index: Index,
+    connection: db.Connection | None,
+    embedder: Embedder | None,
+    table: str = DEFAULT_TABLE,
 ) -> dict[str, Retriever]:
     """The search of each mode, by name. `vector` and `hybrid` need the connection and embedder."""
     retrievers: dict[str, Retriever] = {}
@@ -29,11 +34,11 @@ def make_retrievers(
             raise ValueError(f"the mode {mode!r} needs a database connection and an embedder")
         elif mode == "vector":
             retrievers[mode] = lambda question, top_k: vector_search(
-                question, connection, embedder, top_k
+                question, connection, embedder, top_k, table
             )
         elif mode == "hybrid":
             retrievers[mode] = lambda question, top_k: hybrid_search(
-                question, index, connection, embedder, top_k
+                question, index, connection, embedder, top_k, table=table
             )
         else:
             raise ValueError(f"unknown mode {mode!r}: choose from {', '.join(MODES)}")
@@ -87,18 +92,16 @@ def format_count(successes: int, total: int) -> str:
 
 
 def format_summary(ranks_by_mode: Mapping[str, Sequence[int | None]], depth: int) -> str:
-    """For each mode: hits in the first place, the first TOP_K (what goes to the model) and the
-    first `depth`, each as a count with its 95% interval, and the mean reciprocal rank.
+    """For each mode: hits in the first place, the first TOP_K (what goes to the model), the first
+    WIDER_K (when it is between them) and the first `depth`, each as a count with its 95%
+    interval, and the mean reciprocal rank.
     """
     lines = []
     for mode, ranks in ranks_by_mode.items():
         total = len(ranks)
-        lines.append(
-            f"{mode:>8}  hit@1 {format_count(hits_at(ranks, 1), total)}"
-            f"  hit@{TOP_K} {format_count(hits_at(ranks, TOP_K), total)}"
-            f"  hit@{depth} {format_count(hits_at(ranks, depth), total)}"
-            f"  MRR {mrr(ranks):.2f}"
-        )
+        cuts = [1, TOP_K] + ([WIDER_K] if TOP_K < WIDER_K < depth else []) + [depth]
+        hits = "  ".join(f"hit@{k} {format_count(hits_at(ranks, k), total)}" for k in cuts)
+        lines.append(f"{mode:>8}  {hits}  MRR {mrr(ranks):.2f}")
     return "\n".join(lines)
 
 

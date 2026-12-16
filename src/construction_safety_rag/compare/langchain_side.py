@@ -22,6 +22,7 @@ from construction_safety_rag.embeddings import Embedder, Vector
 from construction_safety_rag.models import Chunk
 
 COLLECTION = "osha_1926"  # the name LangChain gives to our chunks inside its tables
+DEFAULT_NAME = COLLECTION  # what `csrag compare-index` uses when no name is given
 
 
 class ChunkEmbeddings(Embeddings):
@@ -122,6 +123,11 @@ def index_chunks(store: PGVector, chunks: Sequence[Chunk]) -> None:
         store.add_documents([to_document(chunk) for chunk in chunks], ids=ids)
     except SQLAlchemyError as error:
         raise DatabaseError(_first_line(error)) from error
+
+
+def load_into(embedder: Embedder, url: str, name: str, chunks: Sequence[Chunk]) -> None:
+    """Empties the collection `name` (or makes it) and stores the chunks in it."""
+    index_chunks(make_store(embedder, url, name, reset=True), chunks)
 
 
 def vector_hits(store: PGVector, question: str, top_k: int) -> list[Hit]:

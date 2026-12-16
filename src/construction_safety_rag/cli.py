@@ -1,6 +1,7 @@
 """The command line: `csrag`. The commands arrive stage by stage."""
 
 import argparse
+import importlib
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -22,7 +23,7 @@ from construction_safety_rag.parser import load_sections
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
 RETRIEVAL_MODES = ("bm25", "vector", "hybrid")
-FRAMEWORKS = ("langchain",)
+FRAMEWORKS = ("langchain", "llamaindex")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -78,7 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare.add_argument("--framework", choices=FRAMEWORKS, required=True)
     compare.add_argument(
-        "--collection", default=None, help="the name of the collection (default: osha_1926)"
+        "--collection",
+        default=None,
+        help="the name of the collection, or of the table for llamaindex (default: osha_1926)",
     )
     compare.add_argument(
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
@@ -179,7 +182,7 @@ def run_index(date: str, directory: Path) -> int:
 def run_compare_index(framework: str, collection: str | None, date: str, directory: Path) -> int:
     try:
         # Imported here: the frameworks are an optional group, and the rest must work without it.
-        from construction_safety_rag.compare import langchain_side
+        side = importlib.import_module(f"construction_safety_rag.compare.{framework}_side")
     except ImportError as error:
         print(
             "error: the frameworks are not installed: run `uv sync --group frameworks`",
@@ -187,13 +190,12 @@ def run_compare_index(framework: str, collection: str | None, date: str, directo
         )
         print(f"({error})", file=sys.stderr)
         return 1
-    name = collection or langchain_side.COLLECTION
+    name = collection or side.DEFAULT_NAME
     try:
         chunks = build_chunks(load_sections(directory, date))
         load_dotenv()
-        store = langchain_side.make_store(make_embedder(), db.database_url(), name, reset=True)
         print(f"embedding {len(chunks)} chunks (the first run loads the model: about 20 seconds)")
-        langchain_side.index_chunks(store, chunks)
+        side.load_into(make_embedder(), db.database_url(), name, chunks)
     except (db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

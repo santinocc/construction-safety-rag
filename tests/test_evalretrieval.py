@@ -21,6 +21,10 @@ def answerable(id: str, text: str, *expected: str) -> Question:
     return Question(id, text, "answerable", "dev", tuple(expected), ("a fact",))
 
 
+def ambiguous(id: str, text: str, *expected: str) -> Question:
+    return Question(id, text, "ambiguous", "dev", tuple(expected), ("a fact", "another fact"))
+
+
 def not_covered(id: str, text: str) -> Question:
     return Question(id, text, "not_covered", "dev")
 
@@ -45,6 +49,13 @@ def test_a_rank_is_found_for_each_answerable_question_in_order() -> None:
     search = FixedSearch({"one": ["a(1)", "b(1)"], "two": ["a(1)"]})
 
     assert rank_questions(questions, search) == [2, 1]
+
+
+def test_an_ambiguous_question_is_ranked_by_the_first_of_its_cases_found() -> None:
+    questions = [ambiguous("q1", "one", "b(1)", "c(1)")]
+    search = FixedSearch({"one": ["a(1)", "c(1)", "b(1)"]})
+
+    assert rank_questions(questions, search) == [2]
 
 
 def test_a_question_that_is_not_covered_is_not_ranked() -> None:
@@ -104,6 +115,14 @@ def test_the_table_has_a_row_per_answerable_question_and_a_column_per_mode() -> 
     assert table[1].split() == ["first", "1", "3"]
     assert table[2].split() == ["second", ">20", "2"]
     assert len(table) == 3
+
+
+def test_the_table_has_a_row_for_an_ambiguous_question() -> None:
+    questions = [answerable("first", "one", "a(1)"), ambiguous("second", "two", "b(1)", "c(1)")]
+
+    table = format_ranks(questions, {"bm25": [1, 3]}, depth=20).splitlines()
+
+    assert table[2].split() == ["second", "3"]
 
 
 def test_the_missing_marker_names_the_depth() -> None:

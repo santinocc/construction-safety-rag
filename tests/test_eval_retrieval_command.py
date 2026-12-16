@@ -23,6 +23,14 @@ expected_sections = ["1926.651(c)(2)"]
 key_facts = ["25 feet"]
 
 [[question]]
+id = "heights"
+text = "At what height does fall protection start?"
+kind = "ambiguous"
+split = "dev"
+expected_sections = ["1926.501(b)(1)", "1926.451(g)(1)"]
+key_facts = ["6 feet", "10 feet"]
+
+[[question]]
 id = "pizza"
 text = "How do I bake a pizza?"
 kind = "not_covered"
@@ -50,14 +58,15 @@ def test_the_command_measures_the_dev_questions_by_words_without_a_database(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "retrieval on the dev questions: 2 answerable, 1 not covered" in out
+    assert "retrieval on the dev questions: 2 answerable, 1 ambiguous, 1 not covered" in out
     assert "top-rail" in out
+    assert "heights" in out
     assert "trench-exit" in out
     assert "pizza" not in out.split("the gate")[0]
     assert "hit@4" in out
     assert "MRR" in out
     assert "the gate refuses a question whose best BM25 score is under 7.0" in out
-    assert "answerable (2): scores from" in out
+    assert "answerable (3): scores from" in out
     assert "not covered (1): scores from" in out
 
 
@@ -90,7 +99,10 @@ def test_the_test_questions_can_be_read_with_the_final_flag(
     )
 
     assert code == 0
-    assert "retrieval on the test questions: 0 answerable, 1 not covered" in capsys.readouterr().out
+    assert (
+        "retrieval on the test questions: 0 answerable, 0 ambiguous, 1 not covered"
+        in capsys.readouterr().out
+    )
 
 
 def test_a_missing_file_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

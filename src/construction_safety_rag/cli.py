@@ -188,9 +188,11 @@ def run_eval_check(file: Path, date: str, directory: Path) -> int:
         return 1
     dev = sum(question.split == "dev" for question in questions)
     answerable = sum(question.kind == "answerable" for question in questions)
+    ambiguous = sum(question.kind == "ambiguous" for question in questions)
     print(
         f"{len(questions)} questions are fine: dev {dev}, test {len(questions) - dev}; "
-        f"answerable {answerable}, not covered {len(questions) - answerable}"
+        f"answerable {answerable}, ambiguous {ambiguous}, "
+        f"not covered {len(questions) - answerable - ambiguous}"
     )
     return 0
 
@@ -229,16 +231,19 @@ def run_eval_retrieval(
         print(f"error: {error}", file=sys.stderr)
         return 1
     answerable = [question for question in questions if question.kind == "answerable"]
+    ambiguous = [question for question in questions if question.kind == "ambiguous"]
     not_covered = [question for question in questions if question.kind == "not_covered"]
     print(
         f"retrieval on the {split} questions: {len(answerable)} answerable, "
-        f"{len(not_covered)} not covered; each search returns {depth} chunks\n"
+        f"{len(ambiguous)} ambiguous, {len(not_covered)} not covered; "
+        f"each search returns {depth} chunks\n"
     )
     print(format_ranks(questions, ranks, depth))
     print()
     print(format_summary(ranks, depth))
     print()
-    print(format_gate(best_scores(answerable, index), best_scores(not_covered, index)))
+    covered = answerable + ambiguous
+    print(format_gate(best_scores(covered, index), best_scores(not_covered, index)))
     return 0
 
 

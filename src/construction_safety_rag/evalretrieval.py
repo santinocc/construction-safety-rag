@@ -9,7 +9,7 @@ from construction_safety_rag import db
 from construction_safety_rag.answer import MIN_SCORE, TOP_K, Retriever
 from construction_safety_rag.bm25 import Index, search
 from construction_safety_rag.embeddings import Embedder
-from construction_safety_rag.evalset import Question
+from construction_safety_rag.evalset import COVERED, Question
 from construction_safety_rag.metrics import first_rank, hits_at, mrr, wilson_interval
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
@@ -44,14 +44,15 @@ def rank_questions(
     questions: Sequence[Question], retriever: Retriever, depth: int = DEPTH
 ) -> list[int | None]:
     """The rank of the expected section for each question, in order (None: not in the first
-    `depth` chunks). Only answerable questions have an expected section, so only they are ranked.
+    `depth` chunks). Only answerable and ambiguous questions have expected sections, so only they
+    are ranked; for an ambiguous question the rank is that of the first case found.
     """
     return [
         first_rank(
             question.expected_sections, [hit.chunk.path for hit in retriever(question.text, depth)]
         )
         for question in questions
-        if question.kind == "answerable"
+        if question.kind in COVERED
     ]
 
 
@@ -68,7 +69,7 @@ def format_ranks(
     questions: Sequence[Question], ranks_by_mode: Mapping[str, Sequence[int | None]], depth: int
 ) -> str:
     """A table: one row per answerable question, one column per mode, with `>depth` when missing."""
-    answerable = [question for question in questions if question.kind == "answerable"]
+    answerable = [question for question in questions if question.kind in COVERED]
     width = max([len("question"), *(len(question.id) for question in answerable)])
     lines = ["question".ljust(width) + "".join(f"  {mode:>8}" for mode in ranks_by_mode)]
     for number, question in enumerate(answerable):

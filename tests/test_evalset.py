@@ -111,7 +111,9 @@ def test_an_empty_text_counts_as_missing(tmp_path: Path) -> None:
 def test_a_wrong_kind_lists_the_right_ones(tmp_path: Path) -> None:
     body = '[[question]]\nid = "q"\ntext = "t"\nkind = "easy"\nsplit = "dev"\n'
 
-    with pytest.raises(EvalSetError, match="kind must be one of answerable, not_covered$"):
+    with pytest.raises(
+        EvalSetError, match="kind must be one of answerable, ambiguous, not_covered$"
+    ):
         load_questions(write(tmp_path, body))
 
 
@@ -265,6 +267,67 @@ def test_the_duplicate_comes_before_the_other_problems_of_the_same_question() ->
     ]
 
 
+# ambiguous questions
+
+
+def ambiguous(
+    id: str = "a",
+    sections: tuple[str, ...] = ("1926.502(b)(1)", "1926.502(b)(2)"),
+    facts: tuple[str, ...] = ("6 feet", "10 feet"),
+) -> Question:
+    return question(id, "ambiguous", sections, facts)
+
+
+def test_an_ambiguous_question_with_a_section_and_a_fact_for_each_case_is_fine() -> None:
+    assert check_questions([ambiguous()], KNOWN) == []
+
+
+def test_an_ambiguous_question_needs_sections_and_facts() -> None:
+    assert check_questions([ambiguous(sections=(), facts=())], KNOWN) == [
+        "a: an ambiguous question needs expected_sections",
+        "a: an ambiguous question needs key_facts",
+    ]
+
+
+def test_an_ambiguous_question_with_one_section_has_only_one_case() -> None:
+    assert check_questions([ambiguous(sections=("1926.502(b)(1)",))], KNOWN) == [
+        "a: an ambiguous question needs at least 2 expected_sections: one for each case"
+    ]
+
+
+def test_an_ambiguous_question_with_one_fact_has_only_one_case() -> None:
+    assert check_questions([ambiguous(facts=("6 feet",))], KNOWN) == [
+        "a: an ambiguous question needs at least 2 key_facts: one for each case"
+    ]
+
+
+def test_an_answerable_question_may_have_one_section_and_one_fact() -> None:
+    assert check_questions([question()], KNOWN) == []
+
+
+def test_an_ambiguous_question_with_an_unknown_section_is_reported() -> None:
+    assert check_questions([ambiguous(sections=("1926.502(b)(1)", "1926.999(z)"))], KNOWN) == [
+        "a: unknown section 1926.999(z)"
+    ]
+
+
+def test_the_command_counts_ambiguous_questions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = GOOD + (
+        '\n[[question]]\nid = "heights"\ntext = "At what height?"\nkind = "ambiguous"\n'
+        'split = "dev"\nexpected_sections = ["1926.502(b)(1)", "1926.502(b)(2)"]\n'
+        'key_facts = ["6 feet", "10 feet"]\n'
+    )
+
+    code = cli.main(["eval-check", "--file", str(write(tmp_path, body))])
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "3 questions are fine: dev 2, test 1; answerable 1, ambiguous 1, not covered 1\n"
+    )
+
+
 # the command
 
 
@@ -275,7 +338,7 @@ def test_the_command_accepts_good_questions_and_counts_them(
 
     assert code == 0
     assert capsys.readouterr().out == (
-        "2 questions are fine: dev 1, test 1; answerable 1, not covered 1\n"
+        "2 questions are fine: dev 1, test 1; answerable 1, ambiguous 0, not covered 1\n"
     )
 
 

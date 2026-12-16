@@ -8,7 +8,8 @@ from pathlib import Path
 from construction_safety_rag.chunks import chunk_key
 from construction_safety_rag.models import Section
 
-KINDS = ("answerable", "not_covered")
+KINDS = ("answerable", "ambiguous", "not_covered")
+COVERED = ("answerable", "ambiguous")  # the kinds that the text answers: they have sections
 SPLITS = ("dev", "test")
 _FIELDS = {"id", "text", "kind", "split", "expected_sections", "key_facts", "notes"}
 
@@ -102,8 +103,11 @@ def check_questions(questions: Sequence[Question], known: Collection[str]) -> li
 
     Every message starts with the question's id and a colon. Per question, in this order:
     - "duplicate id", if an earlier question has the same id;
-    - for an answerable question: "an answerable question needs expected_sections" and
-      "an answerable question needs key_facts", when they are empty;
+    - for an answerable or ambiguous question: "an answerable question needs expected_sections"
+      and "an answerable question needs key_facts" (or "an ambiguous question ..."), when they
+      are empty;
+    - for an ambiguous question, one for each case: "an ambiguous question needs at least 2
+      expected_sections: one for each case" and the same for key_facts, when there is only one;
     - for a not_covered question with expected_sections or key_facts:
       "a not_covered question must not have expected_sections or key_facts";
     - "unknown section X" for each expected section that is not in `known`.
@@ -115,11 +119,23 @@ def check_questions(questions: Sequence[Question], known: Collection[str]) -> li
         if question.id in seen:
             problems.append(f"{question.id}: duplicate id")
         seen.add(question.id)
-        if question.kind == "answerable":
+        if question.kind in COVERED:
             if not question.expected_sections:
-                problems.append(f"{question.id}: an answerable question needs expected_sections")
+                problems.append(
+                    f"{question.id}: an {question.kind} question needs expected_sections"
+                )
             if not question.key_facts:
-                problems.append(f"{question.id}: an answerable question needs key_facts")
+                problems.append(f"{question.id}: an {question.kind} question needs key_facts")
+            if question.kind == "ambiguous":
+                for name, values in (
+                    ("expected_sections", question.expected_sections),
+                    ("key_facts", question.key_facts),
+                ):
+                    if len(values) == 1:
+                        problems.append(
+                            f"{question.id}: an ambiguous question needs at least 2 {name}: "
+                            "one for each case"
+                        )
         elif question.expected_sections or question.key_facts:
             problems.append(
                 f"{question.id}: a not_covered question must not have expected_sections "

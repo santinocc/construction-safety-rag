@@ -78,12 +78,18 @@ module = [
     "langchain_postgres.*",
     "langchain_classic.*",
     "llama_index.*",
+    "pydantic.*",
     "sqlalchemy.*",
 ]
 ignore_missing_imports = true
 
+# The code of the comparison and its tests define retrievers that inherit from the libraries'.
 [[tool.mypy.overrides]]
-module = "construction_safety_rag.compare.*"
+module = [
+    "construction_safety_rag.compare.*",
+    "test_compare_langchain_hybrid",
+    "test_compare_llamaindex",
+]
 disallow_subclassing_any = false
 
 [tool.pytest.ini_options]

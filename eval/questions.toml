@@ -5,12 +5,15 @@
 # One block per question. The fields:
 #   id                a short unique name, such as "top-rail-height"
 #   text              the question, as a person would ask it
-#   kind              "answerable": the text answers it | "not_covered": it does not
+#   kind              "answerable": the text answers it | "ambiguous": the answer depends on the
+#                     case (one section and one key fact per case, at least two) |
+#                     "not_covered": the text does not answer it
 #   split             "dev": used to tune the system | "test": looked at once, at the end
-#   expected_sections the sections that answer it, such as ["1926.502(b)(1)"] (answerable only).
+#   expected_sections the sections that answer it, such as ["1926.502(b)(1)"] (answerable and
+#                     ambiguous only).
 #                     A section that was cut into parts, "(part 2)", counts as itself.
 #   key_facts         words or numbers the answer must contain, such as ["42 inches"]
-#                     (answerable only; the match ignores upper and lower case)
+#                     (answerable and ambiguous only; the match ignores upper and lower case)
 #   notes             optional: why this question is here, or what is tricky about it
 #
 # Example (remove the # signs and change it to start):
@@ -157,3 +160,180 @@ split = "test"
 expected_sections = ["1926.502(b)(3)"]
 key_facts = ["200 pounds"]
 notes = "the question gives a wrong number; the answer must say no and give the real one"
+
+[[question]]
+id = "safety-net-required"
+text = "Do I have to use a safety net where there is an unprotected edge?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(b)(1)"]
+key_facts = ["guardrail", "personal fall arrest"]
+notes = "wrong premise: a safety net is only one of three allowed systems; the criteria for nets are in 1926.502(c)"
+
+[[question]]
+id = "laser-protection"
+text = "Do I need a special kind of protection against lasers?"
+kind = "not_covered"
+split = "dev"
+notes = "the text has no word about lasers or radiation"
+
+[[question]]
+id = "fall-protection-start-height"
+text = "At what height does fall protection start?"
+kind = "ambiguous"
+split = "test"
+expected_sections = ["1926.501(b)(1)", "1926.451(g)(1)", "1926.1053(a)(19)"]
+key_facts = ["6 feet", "10 feet", "24 feet"]
+notes = "one answer per case: an unprotected edge 6 feet, a scaffold 10 feet, a fixed ladder 24 feet (also holes and excavations at 6 feet)"
+
+[[question]]
+id = "corrosive-without-jha"
+text = "Can I handle corrosive substances on the jobsite without a job hazard analysis (JHA)?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: 1926.451(f)(11) mentions corrosives, but only to protect scaffold ropes; nothing about job hazard analysis"
+
+[[question]]
+id = "scaffold-max-weight"
+text = "What is the maximum weight allowed on a scaffold?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.451(f)(1)"]
+key_facts = ["maximum intended load", "rated capacit"]
+notes = "the text gives no weight in pounds: the limit is the lesser of the maximum intended load and the rated capacity; (a)(1) is the design rule (4 times)"
+
+[[question]]
+id = "narrow-scaffold-platform"
+text = "If I don't have enough planks, can I make the scaffold platform narrower?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.451(b)(2)"]
+key_facts = ["18 inches"]
+notes = "rule with exceptions: 12 inches for some types of scaffold"
+
+[[question]]
+id = "scaffold-blocks-only-access"
+text = "Can I put a scaffold in front of the only way to get between two levels of a building?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1051(a)(3)"]
+key_facts = ["kept clear", "second point of access"]
+notes = "hard: the word scaffold pulls toward subpart L, but the rule is in subpart X"
+
+[[question]]
+id = "excavation-guardrails"
+text = "Do I need guardrails around an excavated hole?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(b)(7)"]
+key_facts = ["6 feet", "barricades"]
+notes = "conditions: 6 feet deep, and the hole not readily seen; wells, pits and shafts also may have covers"
+
+[[question]]
+id = "machinery-at-excavation-edge"
+text = "Is it OK to operate heavy machinery at the edge of an excavation?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.651(f)", "1926.651(j)(2)"]
+key_facts = ["warning system"]
+notes = "two sections: a warning system when the operator cannot see the edge, and equipment kept 2 feet from the edge"
+
+[[question]]
+id = "deep-excavation-oxygen"
+text = "If an excavation is very deep, do I have to worry about enough oxygen?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.651(g)(1)"]
+key_facts = ["19.5", "4 feet"]
+notes = "number with conditions: testing where oxygen deficiency (under 19.5 percent) could exist, in excavations over 4 feet"
+
+[[question]]
+id = "fall-protection-inspection"
+text = "Do I have to inspect the fall protection system every morning before work starts?"
+kind = "ambiguous"
+split = "dev"
+expected_sections = ["1926.502(d)(21)", "1926.502(c)(5)"]
+key_facts = ["prior to each use", "once a week"]
+notes = "depends on the system: a personal fall arrest system before each use, a safety net at least once a week"
+
+[[question]]
+id = "training-sticker"
+text = "A new worker is near the edge without the OSHA training sticker. Is that a problem?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.503(a)(1)", "1926.503(b)(1)"]
+key_facts = ["written certification"]
+notes = "the text asks for training and a written certification record; it never mentions a sticker"
+
+[[question]]
+id = "thin-planks"
+text = "Can I build a scaffold platform from thin planks I found on site?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.451(a)(1)"]
+key_facts = ["4 times"]
+notes = "the text does not give a thickness (only a non-mandatory appendix does): the rule is the capacity"
+
+[[question]]
+id = "access-not-a-stairway"
+text = "Can I go up to the next floor by a way that is not a stairway?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1051(a)"]
+key_facts = ["19 inches", "ramp"]
+notes = "a stairway or ladder is needed for a break of 19 inches or more, unless a ramp, runway, sloped embankment or personnel hoist is provided"
+
+[[question]]
+id = "spiral-stairway"
+text = "Can we use a spiral stairway at the jobsite?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.1051(a)(1)"]
+key_facts = ["permanent part"]
+notes = "only if it is a permanent part of the structure; 1926.1052(c)(2) has the handrail rule for spiral stairways"
+
+[[question]]
+id = "temporary-stair-dimensions"
+text = "Is it true that temporary stairs have no required dimensions?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1052(a)(1)", "1926.1052(a)(2)", "1926.1052(a)(3)"]
+key_facts = ["30 inches", "uniform"]
+notes = "wrong premise, three sections: landings, angle between 30 and 50 degrees, uniform risers and treads"
+
+[[question]]
+id = "wooden-ladders"
+text = "Can I use wooden ladders at the jobsite?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1053(a)(12)"]
+key_facts = ["opaque"]
+notes = "yes, with a condition: no opaque covering"
+
+[[question]]
+id = "tower-crane-climb"
+text = "Can I climb a tower crane without protective equipment?"
+kind = "not_covered"
+split = "test"
+notes = "cranes are in another subpart that is not loaded"
+
+[[question]]
+id = "welder-eye-protection"
+text = "Is eye protection mandatory for a welder?"
+kind = "not_covered"
+split = "dev"
+notes = "welding appears in the text only for scaffold ropes; eye protection is in another subpart"
+
+[[question]]
+id = "sneakers"
+text = "Is it OK to wear sneakers on the jobsite?"
+kind = "not_covered"
+split = "dev"
+notes = "footwear is not in the text: slip-resistant appears only for treads and platforms"
+
+[[question]]
+id = "fire-extinguishers"
+text = "Is it OK not to have fire extinguishers at the jobsite?"
+kind = "not_covered"
+split = "test"
+notes = "fire appears in the text only as fire-retardant finishes for wood platforms"

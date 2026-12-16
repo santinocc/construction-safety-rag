@@ -1,0 +1,123 @@
+"""Asking the model the evaluation questions, with a cache, a token budget and a trace.
+
+The answer comes from `answer_question`, the same code `csrag ask` uses: this module only watches
+it (which chunks it sent, whether the model was called, what it cost) and keeps the records.
+"""
+
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from construction_safety_rag.answer import TOP_K, Answer, Retriever, answer_question
+from construction_safety_rag.bm25 import Hit, Index, search
+from construction_safety_rag.evalset import Question
+from construction_safety_rag.llmcache import CachedLLM
+from construction_safety_rag.trace import TraceWriter
+
+# What a call to the model costs, about: 4 chunks and the question, and the answer. Used only to
+# stop before the budget would be passed.
+TOKENS_PER_CALL = 4000
+
+
+@dataclass(frozen=True)
+class AnswerRun:
+    """One question asked: what came back, and what it took."""
+
+    question: Question
+    answer: Answer
+    sent: tuple[str, ...]  # the paths of the chunks sent to the model, in order
+    gate_score: float  # the best BM25 score: what the "not covered" check looked at
+    called_model: bool
+    cached: bool  # the answer came from the cache
+    tokens: int  # tokens the call used (0 from the cache or without a call)
+    seconds: float
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    runs: tuple[AnswerRun, ...]
+    stopped_early: bool  # the token budget would have been passed, so the rest was not asked
+
+
+def run_question(
+    question: Question, index: Index, llm: CachedLLM, retrieve: Retriever | None, top_k: int = TOP_K
+) -> AnswerRun:
+    """Asks one question the way `csrag ask` does, and records what happened."""
+    sent: list[Hit] = []
+
+    def watched(text: str, count: int) -> list[Hit]:
+        hits = retrieve(text, count) if retrieve else search(index, text, count)
+        sent[:] = hits
+        return hits
+
+    calls_before = llm.calls
+    started = time.monotonic()
+    answer = answer_question(question.text, index, llm, top_k, retrieve=watched)
+    seconds = time.monotonic() - started
+    called = llm.calls > calls_before
+    best = search(index, question.text, 1)
+    return AnswerRun(
+        question=question,
+        answer=answer,
+        sent=tuple(hit.chunk.path for hit in sent),
+        gate_score=best[0].score if best else 0.0,
+        called_model=called,
+        cached=called and llm.last_hit,
+        tokens=llm.last_tokens if called else 0,
+        seconds=seconds,
+    )
+
+
+def trace_record(run: AnswerRun, retrieval: str, model: str) -> dict[str, object]:
+    """The line of the trace for one question."""
+    return {
+        "id": run.question.id,
+        "kind": run.question.kind,
+        "split": run.question.split,
+        "text": run.question.text,
+        "retrieval": retrieval,
+        "model": model,
+        "gate_score": round(run.gate_score, 3),
+        "sent": list(run.sent),
+        "called_model": run.called_model,
+        "cached": run.cached,
+        "tokens": run.tokens,
+        "seconds": round(run.seconds, 2),
+        "answered": run.answer.answered,
+        "answer": run.answer.text,
+        "citations": list(run.answer.citations),
+        "problems": list(run.answer.problems),
+    }
+
+
+def evaluate_answers(
+    questions: Sequence[Question],
+    index: Index,
+    llm: CachedLLM,
+    retrieve: Retriever | None,
+    *,
+    retrieval: str,
+    max_tokens: int,
+    trace: TraceWriter | None = None,
+    top_k: int = TOP_K,
+) -> Evaluation:
+    """Asks the questions in order and stops, without asking more, before the budget is passed.
+
+    `max_tokens` is the most this run may spend. Before each question the run checks whether
+    one more call (about TOKENS_PER_CALL) would pass it, and if so stops, even if that question
+    would have been answered from the cache for nothing: a run that stops is run again, and the
+    cache makes the second run continue where the first stopped. Answers from the cache and
+    questions the "not covered" check settles cost nothing, so they never use up the budget. Each
+    question is added to the trace as soon as it is answered.
+    """
+    runs: list[AnswerRun] = []
+    spent = 0
+    for question in questions:
+        if spent + TOKENS_PER_CALL > max_tokens:
+            return Evaluation(tuple(runs), stopped_early=True)
+        run = run_question(question, index, llm, retrieve, top_k)
+        spent += run.tokens
+        runs.append(run)
+        if trace is not None:
+            trace.write(trace_record(run, retrieval, llm.model))
+    return Evaluation(tuple(runs), stopped_early=False)

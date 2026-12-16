@@ -38,6 +38,13 @@ def _wait_seconds(response: httpx.Response) -> float:
         return DEFAULT_WAIT
 
 
+def _tokens_used(data: object) -> int:
+    """The total tokens Groq says a call used (prompt and answer), or 0 if it does not say."""
+    usage = data.get("usage") if isinstance(data, dict) else None
+    total = usage.get("total_tokens") if isinstance(usage, dict) else None
+    return total if isinstance(total, int) else 0
+
+
 def _error_message(response: httpx.Response) -> str:
     """The message Groq sent with an error, or a short description when there is none."""
     try:
@@ -61,6 +68,7 @@ class GroqClient:
         self.model = model
         self.client = client or httpx.Client(timeout=60.0)
         self.sleep = sleep
+        self.last_tokens = 0  # the tokens the last call used, to keep a daily budget
 
     def complete(self, system: str, user: str, schema: Mapping[str, Any]) -> str:
         body = {
@@ -79,10 +87,12 @@ class GroqClient:
         }
         response = self._post(body)
         try:
-            choice = response.json()["choices"][0]
+            data = response.json()
+            choice = data["choices"][0]
             content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as error:
             raise LLMError("Groq sent an answer in a shape we do not know") from error
+        self.last_tokens = _tokens_used(data)
         if choice.get("finish_reason") == "length":
             raise LLMError("the answer was cut off: it used all the tokens it was allowed")
         if not content:

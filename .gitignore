@@ -9,3 +9,7 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+
+# evaluation runs: cached model answers and traces (they are made again by running the evaluation)
+.eval-cache/
+eval/runs/

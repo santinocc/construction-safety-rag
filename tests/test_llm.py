@@ -19,9 +19,14 @@ KEY = "gsk_test_key_123"
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}}
 
 
-def reply(content: str = '{"answer": "ok"}', finish_reason: str = "stop") -> httpx.Response:
+def reply(
+    content: str = '{"answer": "ok"}', finish_reason: str = "stop", usage: object = None
+) -> httpx.Response:
     choice = {"message": {"role": "assistant", "content": content}, "finish_reason": finish_reason}
-    return httpx.Response(200, json={"choices": [choice]})
+    body: dict[str, object] = {"choices": [choice]}
+    if usage is not None:
+        body["usage"] = usage
+    return httpx.Response(200, json=body)
 
 
 def client_for(
@@ -63,6 +68,40 @@ def test_the_request_has_the_model_the_messages_and_the_schema() -> None:
         "type": "json_schema",
         "json_schema": {"name": "answer", "strict": True, "schema": SCHEMA},
     }
+
+
+def test_the_tokens_a_call_used_are_remembered() -> None:
+    client, _ = client_for([reply(usage={"total_tokens": 1234, "prompt_tokens": 1000})])
+
+    client.complete("s", "u", SCHEMA)
+
+    assert client.last_tokens == 1234
+
+
+def test_the_tokens_are_zero_when_groq_does_not_say() -> None:
+    client, _ = client_for([reply()])
+
+    client.complete("s", "u", SCHEMA)
+
+    assert client.last_tokens == 0
+
+
+@pytest.mark.parametrize("usage", ["many", {"total_tokens": "many"}, {"prompt_tokens": 5}, [1]])
+def test_the_tokens_are_zero_when_the_usage_is_not_in_the_shape_we_know(usage: object) -> None:
+    client, _ = client_for([reply(usage=usage)])
+
+    client.complete("s", "u", SCHEMA)
+
+    assert client.last_tokens == 0
+
+
+def test_the_tokens_are_those_of_the_last_call() -> None:
+    client, _ = client_for([reply(usage={"total_tokens": 900}), reply()])
+
+    client.complete("s", "u", SCHEMA)
+    client.complete("s", "u", SCHEMA)
+
+    assert client.last_tokens == 0
 
 
 def test_the_key_goes_in_the_authorization_header_and_nowhere_else() -> None:

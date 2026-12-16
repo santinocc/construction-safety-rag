@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from construction_safety_rag import cli
+from construction_safety_rag.evalanswers import TOKENS_PER_CALL
 from construction_safety_rag.llm import GroqClient, LLMError
 
 QUESTIONS = """
@@ -154,7 +155,7 @@ def test_the_budget_stops_the_run_and_says_how_to_go_on(
 ) -> None:
     monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
 
-    code = cli.main(command(tmp_path, questions, "--max-tokens", "4000"))
+    code = cli.main(command(tmp_path, questions, "--max-tokens", str(TOKENS_PER_CALL)))
 
     out = capsys.readouterr().out
     assert code == 0

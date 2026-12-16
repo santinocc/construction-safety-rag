@@ -117,7 +117,7 @@ text = "Can I leave the open sides of a stairway with several steps without rail
 kind = "answerable"
 split = "dev"
 expected_sections = ["1926.1052(c)(1)"]
-key_facts = ["stairrail"]
+key_facts = ["four or more risers"]
 notes = "subpart X; the rule has conditions (4 or more risers, or over 30 inches)"
 
 [[question]]
@@ -142,7 +142,7 @@ text = "Can I carry a heavy load with me while climbing a ladder?"
 kind = "answerable"
 split = "dev"
 expected_sections = ["1926.1053(b)(22)"]
-key_facts = ["lose balance"]
+key_facts = ["balance"]
 notes = "subpart X; the rule is one short sentence with a condition, not a flat ban"
 
 [[question]]

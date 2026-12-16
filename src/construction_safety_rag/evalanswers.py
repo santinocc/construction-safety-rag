@@ -18,7 +18,7 @@ from construction_safety_rag.trace import TraceWriter
 
 # What a call to the model costs, about: 4 chunks and the question, and the answer. Used only to
 # stop before the budget would be passed.
-TOKENS_PER_CALL = 4000
+TOKENS_PER_CALL = 2000
 
 
 @dataclass(frozen=True)

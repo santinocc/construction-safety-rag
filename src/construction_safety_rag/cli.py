@@ -44,6 +44,7 @@ from construction_safety_rag.evalset import (
 from construction_safety_rag.llm import LLM, GroqClient, LLMError, groq_from_env
 from construction_safety_rag.llmcache import CachedLLM
 from construction_safety_rag.parser import load_sections
+from construction_safety_rag.rerank import Reranker, rerank_search, reranker_from_env
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 from construction_safety_rag.trace import TraceWriter
 
@@ -305,7 +306,8 @@ def run_eval_retrieval(
         else:
             chunks = build_chunks(load_sections(directory, date))
         index = Index(chunks)
-        retrievers = make_retrievers(modes, index, connection, embedder, table)
+        reranker = make_reranker() if "rerank" in modes else None
+        retrievers = make_retrievers(modes, index, connection, embedder, table, reranker)
         ranks = {mode: rank_questions(questions, retrievers[mode], depth) for mode in modes}
     except (EvalSetError, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -425,6 +427,12 @@ def make_embedder() -> Embedder:
     return embedder_from_env()
 
 
+def make_reranker() -> Reranker:
+    """The model that re-orders the candidates, set up from the environment and the .env file."""
+    load_dotenv()
+    return reranker_from_env()
+
+
 def make_spec() -> ModelSpec:
     """What the database needs to know about the embedding model that is in use."""
     load_dotenv()
@@ -505,6 +513,11 @@ def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index
     if retrieval == "vector":
         return index, lambda question, top_k: vector_search(
             question, connection, embedder, top_k, table
+        )
+    if retrieval == "rerank":
+        reranker = make_reranker()
+        return index, lambda question, top_k: rerank_search(
+            question, index, connection, embedder, reranker, top_k, table=table
         )
     return index, lambda question, top_k: hybrid_search(
         question, index, connection, embedder, top_k, table=table

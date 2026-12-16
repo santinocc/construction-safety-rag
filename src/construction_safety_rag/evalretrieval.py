@@ -11,9 +11,10 @@ from construction_safety_rag.bm25 import Index, search
 from construction_safety_rag.embeddings import DEFAULT_TABLE, Embedder
 from construction_safety_rag.evalset import COVERED, Question
 from construction_safety_rag.metrics import first_rank, hits_at, mrr, wilson_interval
+from construction_safety_rag.rerank import Reranker, rerank_search
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
-MODES = ("bm25", "vector", "hybrid")
+MODES = ("bm25", "vector", "hybrid", "rerank")
 WIDER_K = 8  # a second cut-off to look at: what sending twice as many chunks would give
 DEPTH = 20  # how many chunks each search returns: the "hit@20" of the summary
 
@@ -24,8 +25,12 @@ def make_retrievers(
     connection: db.Connection | None,
     embedder: Embedder | None,
     table: str = DEFAULT_TABLE,
+    reranker: Reranker | None = None,
 ) -> dict[str, Retriever]:
-    """The search of each mode, by name. `vector` and `hybrid` need the connection and embedder."""
+    """The search of each mode, by name.
+
+    `vector` and `hybrid` need the connection and embedder; `rerank` needs the reranker too.
+    """
     retrievers: dict[str, Retriever] = {}
     for mode in modes:
         if mode == "bm25":
@@ -39,6 +44,12 @@ def make_retrievers(
         elif mode == "hybrid":
             retrievers[mode] = lambda question, top_k: hybrid_search(
                 question, index, connection, embedder, top_k, table=table
+            )
+        elif mode == "rerank":
+            if reranker is None:
+                raise ValueError("the mode 'rerank' needs a reranker")
+            retrievers[mode] = lambda question, top_k: rerank_search(
+                question, index, connection, embedder, reranker, top_k, table=table
             )
         else:
             raise ValueError(f"unknown mode {mode!r}: choose from {', '.join(MODES)}")

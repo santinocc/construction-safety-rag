@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,14 @@ def test_depth_is_asked_of_every_search(
     assert ">3" in out  # the trench question ranks 13th by words
 
 
-def test_all_three_modes_run_on_the_database(
+class LongestFirst:
+    """A fake reranker: the longer the passage, the better the score."""
+
+    def score(self, question: str, passages: Sequence[str]) -> list[float]:
+        return [float(len(passage)) for passage in passages]
+
+
+def test_all_four_modes_run_on_the_database(
     monkeypatch: pytest.MonkeyPatch,
     questions: Path,
     connection: db.Connection,
@@ -132,6 +140,7 @@ def test_all_three_modes_run_on_the_database(
 ) -> None:
     monkeypatch.setattr(cli, "make_connection", lambda: connection)
     monkeypatch.setattr(cli, "make_embedder", lambda: fake_embedder)
+    monkeypatch.setattr(cli, "make_reranker", lambda: LongestFirst())
     cli.main(["index"])
     capsys.readouterr()
 
@@ -139,9 +148,9 @@ def test_all_three_modes_run_on_the_database(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[2].split() == ["question", "bm25", "vector", "hybrid"]
+    assert out.splitlines()[2].split() == ["question", "bm25", "vector", "hybrid", "rerank"]
     summary = [line.split()[0] for line in out.splitlines() if "hit@1" in line]
-    assert summary == ["bm25", "vector", "hybrid"]
+    assert summary == ["bm25", "vector", "hybrid", "rerank"]
 
 
 def test_without_chunks_in_the_database_it_says_to_index_first(

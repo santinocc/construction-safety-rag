@@ -32,6 +32,17 @@ embeddings = [
     "numpy==2.5.5",
 ]
 
+# The two frameworks of Stage 4 (LangChain and LlamaIndex), only to compare them with my own code.
+# They bring many packages, so this group is separate: `uv sync --group frameworks`. CI does not
+# install it, and the program does not import them.
+frameworks = [
+    "langchain-core==1.8.5",
+    "langchain-postgres==0.0.19",
+    "langchain-classic==1.1.0",
+    "llama-index-core==0.14.26",
+    "llama-index-vector-stores-postgres==0.10.0",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
@@ -39,6 +50,9 @@ build-backend = "uv_build"
 [tool.uv]
 # Nothing released after this date is installed: every library is at least two weeks old.
 exclude-newer = "2026-11-29T00:00:00Z"
+# langchain-postgres 0.0.19 asks for pgvector below 0.4, but the program needs 0.5.1 (the `Vector` import).
+# Forced here for the comparison; the tests and the real search show it works.
+override-dependencies = ["pgvector==0.5.1"]
 
 [tool.ruff]
 line-length = 100

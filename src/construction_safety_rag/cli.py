@@ -22,6 +22,7 @@ from construction_safety_rag.parser import load_sections
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
 RETRIEVAL_MODES = ("bm25", "vector", "hybrid")
+FRAMEWORKS = ("langchain",)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,6 +69,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
     check.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
+    compare = commands.add_parser(
+        "compare-index",
+        help="load the chunks into a framework's own tables (Stage 4: needs the frameworks group)",
+    )
+    compare.add_argument("--framework", choices=FRAMEWORKS, required=True)
+    compare.add_argument(
+        "--collection", default=None, help="the name of the collection (default: osha_1926)"
+    )
+    compare.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    compare.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
 
@@ -160,6 +176,31 @@ def run_index(date: str, directory: Path) -> int:
     return 0
 
 
+def run_compare_index(framework: str, collection: str | None, date: str, directory: Path) -> int:
+    try:
+        # Imported here: the frameworks are an optional group, and the rest must work without it.
+        from construction_safety_rag.compare import langchain_side
+    except ImportError as error:
+        print(
+            "error: the frameworks are not installed: run `uv sync --group frameworks`",
+            file=sys.stderr,
+        )
+        print(f"({error})", file=sys.stderr)
+        return 1
+    name = collection or langchain_side.COLLECTION
+    try:
+        chunks = build_chunks(load_sections(directory, date))
+        load_dotenv()
+        store = langchain_side.make_store(make_embedder(), db.database_url(), name, reset=True)
+        print(f"embedding {len(chunks)} chunks (the first run loads the model: about 20 seconds)")
+        langchain_side.index_chunks(store, chunks)
+    except (db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(f"stored {len(chunks)} chunks in {framework}'s collection {name!r}")
+    return 0
+
+
 def make_llm() -> LLM:
     """The model to ask: Groq, set up from the environment and the .env file."""
     load_dotenv()
@@ -221,6 +262,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_index(args.date, args.directory)
     if args.command == "eval-check":
         return run_eval_check(args.file, args.date, args.directory)
+    if args.command == "compare-index":
+        return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":
         return run_ask(args.question, args.top_k, args.date, args.directory, args.retrieval)
     parser.print_help()

@@ -4,13 +4,20 @@ LangChain cannot read our `chunks` table: its store makes tables of its own. So 
 are loaded into those tables, with the same embedding model, and found again from there.
 """
 
+from collections.abc import Sequence
+
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
+from langchain_postgres import PGVector
+from sqlalchemy.exc import SQLAlchemyError
 
 from construction_safety_rag.bm25 import Hit
 from construction_safety_rag.chunks import passage_text
+from construction_safety_rag.db import DatabaseError
 from construction_safety_rag.embeddings import Embedder, Vector
 from construction_safety_rag.models import Chunk
+
+COLLECTION = "osha_1926"  # the name LangChain gives to our chunks inside its tables
 
 
 class ChunkEmbeddings(Embeddings):
@@ -73,3 +80,56 @@ def hit_from_document(document: Document, score: float) -> Hit:
         metadata["path"], metadata["section_id"], metadata["heading"], metadata["subpart"], text
     )
     return Hit(chunk, float(score))
+
+
+def make_store(
+    embedder: Embedder, url: str, collection: str = COLLECTION, reset: bool = False
+) -> PGVector:
+    """LangChain's pgvector store, in the database `url`, for one named collection of chunks.
+
+    The store makes its own tables (`langchain_pg_collection` and `langchain_pg_embedding`) the
+    first time. `reset` empties the collection first. Raises DatabaseError if the database cannot
+    be used.
+    """
+    try:
+        return PGVector(
+            embeddings=ChunkEmbeddings(embedder),
+            collection_name=collection,
+            connection=connection_string(url),
+            use_jsonb=True,
+            pre_delete_collection=reset,
+        )
+    except Exception as error:
+        # The store raises a bare `Exception` ("Failed to create vector extension: ...") when the
+        # database cannot be reached, so there is no narrower type to catch here.
+        raise DatabaseError(_first_line(error)) from error
+
+
+def index_chunks(store: PGVector, chunks: Sequence[Chunk]) -> None:
+    """Stores the chunks, with their vectors, in the store.
+
+    The id of a row is the name of the collection and the path of the chunk, so storing a chunk
+    again replaces it instead of adding a second copy. The name is part of it because the store
+    keeps one id for the whole table: with the path alone, a second collection holding the same
+    chunks would find the ids taken, and its rows would stay in the first collection.
+    """
+    ids = [f"{store.collection_name}/{chunk.path}" for chunk in chunks]
+    try:
+        store.add_documents([to_document(chunk) for chunk in chunks], ids=ids)
+    except SQLAlchemyError as error:
+        raise DatabaseError(_first_line(error)) from error
+
+
+def vector_hits(store: PGVector, question: str, top_k: int) -> list[Hit]:
+    """The `top_k` chunks closest in meaning to the question, best first, as our Hits.
+
+    LangChain's store gives the cosine distance (0 is identical); the score of a Hit is the
+    similarity, 1 minus the distance, as in `csrag ask --retrieval vector`.
+    """
+    results = store.similarity_search_with_score(question, k=top_k)
+    return [hit_from_document(document, 1 - distance) for document, distance in results]
+
+
+def _first_line(error: Exception) -> str:
+    """The first line of an error: what went wrong, without the library's long explanation."""
+    return f"LangChain's store could not use the database: {str(error).splitlines()[0]}"

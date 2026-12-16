@@ -46,16 +46,21 @@ LOCAL_DATABASE = "postgresql://csrag:csrag@127.0.0.1:5436/csrag"
 
 
 @pytest.fixture
-def connection() -> Iterator[db.Connection]:
+def database_url() -> str:
+    """The URL of the database the tests use: DATABASE_URL (as in CI), or the local one."""
+    return os.environ.get("DATABASE_URL", LOCAL_DATABASE)
+
+
+@pytest.fixture
+def connection(database_url: str) -> Iterator[db.Connection]:
     """A connection to a database whose tables live in a schema made for this one test.
 
     The schema is dropped afterwards, so the tests never touch the data you indexed yourself.
     Without a database the tests are skipped on your computer, but fail in CI (where the
     CI variable is set), so that a broken database setup cannot pass unnoticed.
     """
-    url = os.environ.get("DATABASE_URL", LOCAL_DATABASE)
     try:
-        conn = db.connect(url)
+        conn = db.connect(database_url)
     except db.DatabaseError as error:
         if os.environ.get("CI"):
             raise

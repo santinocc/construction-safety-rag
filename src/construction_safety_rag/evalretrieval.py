@@ -81,7 +81,7 @@ def format_ranks(
     return "\n".join(lines)
 
 
-def _count(successes: int, total: int) -> str:
+def format_count(successes: int, total: int) -> str:
     low, high = wilson_interval(successes, total)
     return f"{successes}/{total} ({low:.0%}-{high:.0%})"
 
@@ -94,9 +94,9 @@ def format_summary(ranks_by_mode: Mapping[str, Sequence[int | None]], depth: int
     for mode, ranks in ranks_by_mode.items():
         total = len(ranks)
         lines.append(
-            f"{mode:>8}  hit@1 {_count(hits_at(ranks, 1), total)}"
-            f"  hit@{TOP_K} {_count(hits_at(ranks, TOP_K), total)}"
-            f"  hit@{depth} {_count(hits_at(ranks, depth), total)}"
+            f"{mode:>8}  hit@1 {format_count(hits_at(ranks, 1), total)}"
+            f"  hit@{TOP_K} {format_count(hits_at(ranks, TOP_K), total)}"
+            f"  hit@{depth} {format_count(hits_at(ranks, depth), total)}"
             f"  MRR {mrr(ranks):.2f}"
         )
     return "\n".join(lines)

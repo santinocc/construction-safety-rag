@@ -2,16 +2,21 @@
 
 import argparse
 import importlib
+import json
+import os
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
 from construction_safety_rag.answer import TOP_K, BadAnswer, Retriever, answer_question
+from construction_safety_rag.answerreport import format_answer_summary, format_answers
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
 from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
+from construction_safety_rag.evalanswers import TOKENS_PER_CALL, evaluate_answers, run_from_record
 from construction_safety_rag.evalretrieval import (
     DEPTH,
     MODES,
@@ -29,12 +34,16 @@ from construction_safety_rag.evalset import (
     known_sections,
     load_questions,
 )
-from construction_safety_rag.llm import LLM, LLMError, groq_from_env
+from construction_safety_rag.llm import LLM, GroqClient, LLMError, groq_from_env
+from construction_safety_rag.llmcache import CachedLLM
 from construction_safety_rag.parser import load_sections
 from construction_safety_rag.retrieval import hybrid_search, vector_search
+from construction_safety_rag.trace import TraceWriter
 
 RETRIEVAL_MODES = MODES
 FRAMEWORKS = ("langchain", "llamaindex")
+DEFAULT_MAX_TOKENS = 150_000  # of the 200,000 a day that the free tier gives for one model
+DEFAULT_PAUSE = 30.0  # about 4,000 tokens a question, and 8,000 tokens a minute are allowed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -115,6 +124,68 @@ def build_parser() -> argparse.ArgumentParser:
     )
     measure.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
+    answers = commands.add_parser(
+        "eval-answers",
+        help="ask the model the evaluation questions and report (uses the free tier of Groq)",
+    )
+    answers.add_argument(
+        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+    )
+    answers.add_argument(
+        "--split",
+        choices=SPLITS,
+        default="dev",
+        help="which questions: dev (default). test is read once, at the end: it needs --final",
+    )
+    answers.add_argument(
+        "--final", action="store_true", help="confirm that it is time to read the test questions"
+    )
+    answers.add_argument(
+        "--retrieval",
+        choices=RETRIEVAL_MODES,
+        default="hybrid",
+        help="how to find the sections (default: %(default)s; vector and hybrid need the database)",
+    )
+    answers.add_argument(
+        "--model", help="the Groq model (default: GROQ_MODEL from the environment, or gpt-oss-120b)"
+    )
+    answers.add_argument(
+        "--limit", type=int, help="ask only the first N questions of the split (a small trial)"
+    )
+    answers.add_argument(
+        "--max-tokens",
+        type=int,
+        default=DEFAULT_MAX_TOKENS,
+        help="the most tokens to spend: the run stops before passing it (default: %(default)s)",
+    )
+    answers.add_argument(
+        "--pause",
+        type=float,
+        default=DEFAULT_PAUSE,
+        help="seconds to wait after each call to the model, for the free limit per minute "
+        "(default: %(default)s)",
+    )
+    answers.add_argument(
+        "--cache", type=Path, default=Path(".eval-cache"), help="where the answers are kept"
+    )
+    answers.add_argument(
+        "--runs", type=Path, default=Path("eval/runs"), help="where the trace of the run is written"
+    )
+    answers.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    answers.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
+    report = commands.add_parser(
+        "eval-report", help="print the report of a run again, from its trace (no model, free)"
+    )
+    report.add_argument("trace", type=Path, help="the .jsonl file a run of eval-answers wrote")
+    report.add_argument(
+        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
     )
 
     compare = commands.add_parser(
@@ -247,6 +318,98 @@ def run_eval_retrieval(
     return 0
 
 
+def make_groq(model: str | None) -> GroqClient:
+    """Groq, set up from the environment and the .env file; `model` replaces GROQ_MODEL."""
+    load_dotenv()
+    environ = dict(os.environ)
+    if model:
+        environ["GROQ_MODEL"] = model
+    return groq_from_env(environ)
+
+
+def run_eval_answers(
+    file: Path,
+    split: str,
+    final: bool,
+    retrieval: str,
+    model: str | None,
+    limit: int | None,
+    max_tokens: int,
+    pause: float,
+    cache: Path,
+    runs: Path,
+    date: str,
+    directory: Path,
+) -> int:
+    if split == "test" and not final:
+        print(
+            "error: the test questions are read once, at the end of the evaluation: "
+            "add --final when it is time",
+            file=sys.stderr,
+        )
+        return 1
+    if max_tokens < TOKENS_PER_CALL:
+        print(f"error: --max-tokens must be at least {TOKENS_PER_CALL}", file=sys.stderr)
+        return 1
+    try:
+        questions = [question for question in load_questions(file) if question.split == split]
+        questions = questions[:limit] if limit is not None else questions
+        groq = make_groq(model)
+        index, retrieve = prepare_retrieval(retrieval, date, directory)
+    except (EvalSetError, LLMError, db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    llm = CachedLLM(groq, cache, groq.model)
+    name = groq.model.replace("/", "-")
+    trace_path = runs / f"{time.strftime('%Y%m%d-%H%M%S')}-{split}-{retrieval}-{name}.jsonl"
+    print(
+        f"asking {len(questions)} {split} questions of {groq.model} ({retrieval} retrieval); "
+        f"at most {max_tokens} tokens, {pause:.0f} s between calls\n"
+    )
+    evaluation = evaluate_answers(
+        questions,
+        index,
+        llm,
+        retrieve,
+        retrieval=retrieval,
+        max_tokens=max_tokens,
+        trace=TraceWriter(trace_path),
+        pause=pause,
+    )
+    print(format_answers(evaluation.runs))
+    print()
+    print(format_answer_summary(evaluation.runs))
+    print(f"\ntrace: {trace_path}")
+    if evaluation.error:
+        print(f"error: the model stopped the run: {evaluation.error}", file=sys.stderr)
+        return 1
+    if evaluation.stopped_early:
+        asked = len(evaluation.runs)
+        print(
+            f"stopped before the token budget was passed, after {asked} of "
+            f"{len(questions)} questions: run it again to continue from the cache"
+        )
+    return 0
+
+
+def run_eval_report(trace: Path, file: Path) -> int:
+    try:
+        questions = {question.id: question for question in load_questions(file)}
+        records = [
+            json.loads(line)
+            for line in trace.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        runs = [run_from_record(record, questions) for record in records]
+    except (EvalSetError, OSError, ValueError, KeyError) as error:
+        print(f"error: cannot report on {trace}: {error!r}", file=sys.stderr)
+        return 1
+    print(format_answers(runs))
+    print()
+    print(format_answer_summary(runs))
+    return 0
+
+
 def make_embedder() -> Embedder:
     """The model that turns text into vectors, set up from the environment and the .env file."""
     load_dotenv()
@@ -364,6 +527,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_eval_retrieval(
             args.file, args.split, args.final, args.modes, args.depth, args.date, args.directory
         )
+    if args.command == "eval-answers":
+        return run_eval_answers(
+            args.file,
+            args.split,
+            args.final,
+            args.retrieval,
+            args.model,
+            args.limit,
+            args.max_tokens,
+            args.pause,
+            args.cache,
+            args.runs,
+            args.date,
+            args.directory,
+        )
+    if args.command == "eval-report":
+        return run_eval_report(args.trace, args.file)
     if args.command == "compare-index":
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":

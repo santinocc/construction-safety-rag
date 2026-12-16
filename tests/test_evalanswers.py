@@ -11,6 +11,7 @@ from construction_safety_rag.chunks import build_chunks
 from construction_safety_rag.evalanswers import (
     TOKENS_PER_CALL,
     evaluate_answers,
+    run_from_record,
     run_question,
     trace_record,
 )
@@ -309,7 +310,7 @@ def test_no_questions_is_an_empty_run(tmp_path: Path) -> None:
     assert not result.stopped_early
 
 
-def test_an_error_of_the_model_stops_the_run_and_keeps_what_was_traced(tmp_path: Path) -> None:
+def test_an_error_of_the_model_stops_the_run_and_keeps_what_was_done(tmp_path: Path) -> None:
     from construction_safety_rag.llm import LLMError
 
     class FailsOnTheSecond(CitingLLM):
@@ -320,15 +321,76 @@ def test_an_error_of_the_model_stops_the_run_and_keeps_what_was_traced(tmp_path:
 
     trace = TraceWriter(tmp_path / "run.jsonl")
 
-    with pytest.raises(LLMError):
-        evaluate_answers(
-            [covered("a", TOP_RAIL), covered("b", PLANKS)],
-            INDEX,
-            cached(tmp_path, FailsOnTheSecond()),
-            None,
-            retrieval="bm25",
-            max_tokens=10**6,
-            trace=trace,
-        )
+    evaluation = evaluate_answers(
+        [covered("a", TOP_RAIL), covered("b", PLANKS)],
+        INDEX,
+        cached(tmp_path, FailsOnTheSecond()),
+        None,
+        retrieval="bm25",
+        max_tokens=10**6,
+        trace=trace,
+    )
 
+    assert [run.question.id for run in evaluation.runs] == ["a"]
+    assert evaluation.stopped_early
+    assert evaluation.error == "Groq's rate limit is reached"
     assert len((tmp_path / "run.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_a_pause_follows_each_call_that_reached_the_model(tmp_path: Path) -> None:
+    waits: list[float] = []
+
+    evaluate_answers(
+        [covered("a", TOP_RAIL), uncovered("b", PIZZA), covered("c", PLANKS)],
+        INDEX,
+        cached(tmp_path),
+        None,
+        retrieval="bm25",
+        max_tokens=10**6,
+        pause=30.0,
+        sleep=waits.append,
+    )
+
+    assert waits == [30.0, 30.0]  # not after the pizza question, which the gate settled
+
+
+def test_no_pause_follows_an_answer_from_the_cache(tmp_path: Path) -> None:
+    questions = [covered("a", TOP_RAIL)]
+    evaluate_answers(questions, INDEX, cached(tmp_path), None, retrieval="bm25", max_tokens=10**6)
+    waits: list[float] = []
+
+    evaluate_answers(
+        questions,
+        INDEX,
+        cached(tmp_path),
+        None,
+        retrieval="bm25",
+        max_tokens=10**6,
+        pause=30.0,
+        sleep=waits.append,
+    )
+
+    assert waits == []
+
+
+def test_a_run_is_rebuilt_from_its_trace_line(tmp_path: Path) -> None:
+    question = covered("a", TOP_RAIL)
+    run = run_question(question, INDEX, cached(tmp_path), None)
+    record = json.loads(json.dumps(trace_record(run, "bm25", "test-model")))
+
+    rebuilt = run_from_record(record, {"a": question})
+
+    assert rebuilt.question == question
+    assert rebuilt.answer == run.answer
+    assert rebuilt.sent == run.sent
+    assert rebuilt.called_model == run.called_model
+    assert rebuilt.tokens == run.tokens
+    assert rebuilt.gate_score == pytest.approx(run.gate_score, abs=0.001)
+
+
+def test_a_trace_line_of_an_unknown_question_is_an_error(tmp_path: Path) -> None:
+    run = run_question(covered("a", TOP_RAIL), INDEX, cached(tmp_path), None)
+    record = trace_record(run, "bm25", "test-model")
+
+    with pytest.raises(KeyError):
+        run_from_record(record, {})

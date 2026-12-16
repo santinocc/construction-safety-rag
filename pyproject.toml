@@ -70,5 +70,15 @@ files = ["src", "tests"]
 module = "sentence_transformers.*"
 ignore_missing_imports = true
 
+# The frameworks group is optional too (CI does not install it). Without it these imports are
+# unknown, so a class that inherits from a LangChain class would be flagged for subclassing "Any".
+[[tool.mypy.overrides]]
+module = ["langchain_core.*", "langchain_postgres.*", "langchain_classic.*", "llama_index.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "construction_safety_rag.compare.*"
+disallow_subclassing_any = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

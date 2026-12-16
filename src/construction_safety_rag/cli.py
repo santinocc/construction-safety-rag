@@ -12,7 +12,18 @@ from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
 from construction_safety_rag.embeddings import Embedder, EmbeddingError, embedder_from_env
+from construction_safety_rag.evalretrieval import (
+    DEPTH,
+    MODES,
+    best_scores,
+    format_gate,
+    format_ranks,
+    format_summary,
+    make_retrievers,
+    rank_questions,
+)
 from construction_safety_rag.evalset import (
+    SPLITS,
     EvalSetError,
     check_questions,
     known_sections,
@@ -22,7 +33,7 @@ from construction_safety_rag.llm import LLM, LLMError, groq_from_env
 from construction_safety_rag.parser import load_sections
 from construction_safety_rag.retrieval import hybrid_search, vector_search
 
-RETRIEVAL_MODES = ("bm25", "vector", "hybrid")
+RETRIEVAL_MODES = MODES
 FRAMEWORKS = ("langchain", "llamaindex")
 
 
@@ -70,6 +81,39 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
     check.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+
+    measure = commands.add_parser(
+        "eval-retrieval",
+        help="measure where the right section ranks for each way of searching (no model, free)",
+    )
+    measure.add_argument(
+        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+    )
+    measure.add_argument(
+        "--split",
+        choices=SPLITS,
+        default="dev",
+        help="which questions: dev (default). test is read once, at the end: it needs --final",
+    )
+    measure.add_argument(
+        "--final", action="store_true", help="confirm that it is time to read the test questions"
+    )
+    measure.add_argument(
+        "--modes",
+        nargs="+",
+        choices=MODES,
+        default=list(MODES),
+        help="the ways of searching (default: all; vector and hybrid need the database)",
+    )
+    measure.add_argument(
+        "--depth", type=int, default=DEPTH, help="how many chunks each search returns"
+    )
+    measure.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    measure.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
 
@@ -148,6 +192,53 @@ def run_eval_check(file: Path, date: str, directory: Path) -> int:
         f"{len(questions)} questions are fine: dev {dev}, test {len(questions) - dev}; "
         f"answerable {answerable}, not covered {len(questions) - answerable}"
     )
+    return 0
+
+
+def run_eval_retrieval(
+    file: Path,
+    split: str,
+    final: bool,
+    modes: Sequence[str],
+    depth: int,
+    date: str,
+    directory: Path,
+) -> int:
+    if split == "test" and not final:
+        print(
+            "error: the test questions are read once, at the end of the evaluation: "
+            "add --final when it is time",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        questions = [question for question in load_questions(file) if question.split == split]
+        connection = embedder = None
+        if any(mode != "bm25" for mode in modes):
+            connection = make_connection()
+            chunks = db.load_chunks(connection)  # the chunks that have vectors
+            if not chunks:
+                raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
+            embedder = make_embedder()
+        else:
+            chunks = build_chunks(load_sections(directory, date))
+        index = Index(chunks)
+        retrievers = make_retrievers(modes, index, connection, embedder)
+        ranks = {mode: rank_questions(questions, retrievers[mode], depth) for mode in modes}
+    except (EvalSetError, db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    answerable = [question for question in questions if question.kind == "answerable"]
+    not_covered = [question for question in questions if question.kind == "not_covered"]
+    print(
+        f"retrieval on the {split} questions: {len(answerable)} answerable, "
+        f"{len(not_covered)} not covered; each search returns {depth} chunks\n"
+    )
+    print(format_ranks(questions, ranks, depth))
+    print()
+    print(format_summary(ranks, depth))
+    print()
+    print(format_gate(best_scores(answerable, index), best_scores(not_covered, index)))
     return 0
 
 
@@ -264,6 +355,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_index(args.date, args.directory)
     if args.command == "eval-check":
         return run_eval_check(args.file, args.date, args.directory)
+    if args.command == "eval-retrieval":
+        return run_eval_retrieval(
+            args.file, args.split, args.final, args.modes, args.depth, args.date, args.directory
+        )
     if args.command == "compare-index":
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":

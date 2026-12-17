@@ -10,7 +10,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
-from construction_safety_rag.answer import TOP_K, BadAnswer, Retriever, answer_question
+from construction_safety_rag.answer import (
+    DEFAULT_LEVEL,
+    LEVELS,
+    TOP_K,
+    BadAnswer,
+    Retriever,
+    answer_question,
+)
 from construction_safety_rag.answerreport import format_answer_summary, format_answers
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
@@ -157,6 +164,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="how to find the sections (default: %(default)s; vector and hybrid need the database)",
     )
     answers.add_argument(
+        "--level",
+        choices=tuple(LEVELS),
+        default=DEFAULT_LEVEL,
+        help="how the answer is written: plain for a worker, expert for a safety manager "
+        "(default: %(default)s)",
+    )
+    answers.add_argument(
         "--model", help="the Groq model (default: GROQ_MODEL from the environment, or gpt-oss-120b)"
     )
     answers.add_argument(
@@ -225,6 +239,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="hybrid",
         help="how to find the sections: by words (bm25), by meaning (vector) or both "
         "(hybrid). The last two need the database and `csrag index` (default: %(default)s)",
+    )
+    ask.add_argument(
+        "--level",
+        choices=tuple(LEVELS),
+        default=DEFAULT_LEVEL,
+        help="how the answer is written: plain for a worker, expert for a safety manager "
+        "(default: %(default)s)",
     )
     ask.add_argument(
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
@@ -355,6 +376,7 @@ def run_eval_answers(
     runs: Path,
     date: str,
     directory: Path,
+    level: str = DEFAULT_LEVEL,
 ) -> int:
     if split == "test" and not final:
         print(
@@ -381,9 +403,11 @@ def run_eval_answers(
         return 1
     llm = CachedLLM(groq, cache, groq.model)
     name = groq.model.replace("/", "-")
-    trace_path = runs / f"{time.strftime('%Y%m%d-%H%M%S')}-{split}-{retrieval}-{name}.jsonl"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    trace_path = runs / f"{stamp}-{split}-{retrieval}-{level}-{name}.jsonl"
     print(
-        f"asking {len(questions)} {split} questions of {groq.model} ({retrieval} retrieval); "
+        f"asking {len(questions)} {split} questions of {groq.model} "
+        f"({retrieval} retrieval, {level} level); "
         f"at most {max_tokens} tokens, {pause:.0f} s between calls\n"
     )
     evaluation = evaluate_answers(
@@ -395,6 +419,7 @@ def run_eval_answers(
         max_tokens=max_tokens,
         trace=TraceWriter(trace_path),
         pause=pause,
+        level=level,
     )
     print(format_answers(evaluation.runs))
     print()
@@ -534,12 +559,17 @@ def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index
 
 
 def run_ask(
-    question: str, top_k: int, date: str, directory: Path, retrieval: str = "hybrid"
+    question: str,
+    top_k: int,
+    date: str,
+    directory: Path,
+    retrieval: str = "hybrid",
+    level: str = DEFAULT_LEVEL,
 ) -> int:
     try:
         llm = make_llm()
         index, retrieve = prepare_retrieval(retrieval, date, directory)
-        answer = answer_question(question, index, llm, top_k, retrieve=retrieve)
+        answer = answer_question(question, index, llm, top_k, retrieve=retrieve, level=level)
     except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -586,12 +616,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.runs,
             args.date,
             args.directory,
+            args.level,
         )
     if args.command == "eval-report":
         return run_eval_report(args.trace, args.file)
     if args.command == "compare-index":
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":
-        return run_ask(args.question, args.top_k, args.date, args.directory, args.retrieval)
+        return run_ask(
+            args.question, args.top_k, args.date, args.directory, args.retrieval, args.level
+        )
     parser.print_help()
     return 0

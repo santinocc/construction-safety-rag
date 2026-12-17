@@ -261,3 +261,39 @@ def test_the_report_of_a_missing_trace_is_an_error(
 
     assert code == 1
     assert "cannot report on" in capsys.readouterr().err
+
+
+def test_the_level_is_written_in_the_trace(
+    tmp_path: Path, questions: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
+
+    cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
+
+    [trace] = list((tmp_path / "runs").glob("*.jsonl"))
+    assert json.loads(trace.read_text(encoding="utf-8"))["level"] == "plain"
+    assert "-plain-" in trace.name
+
+
+def test_the_default_level_is_standard(
+    tmp_path: Path, questions: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
+
+    cli.main(command(tmp_path, questions, "--limit", "1"))
+
+    [trace] = list((tmp_path / "runs").glob("*.jsonl"))
+    assert json.loads(trace.read_text(encoding="utf-8"))["level"] == "standard"
+
+
+def test_the_levels_do_not_share_cached_answers(
+    tmp_path: Path, questions: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGroq()
+    monkeypatch.setattr(cli, "make_groq", lambda model: fake)
+
+    cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
+    cli.main(command(tmp_path, questions, "--level", "expert", "--limit", "1"))
+    cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
+
+    assert fake.asked == 2  # the third run is the first one again, from the cache

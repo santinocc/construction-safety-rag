@@ -7,6 +7,8 @@ import pytest
 
 from construction_safety_rag.answer import (
     ANSWER_SCHEMA,
+    DEFAULT_LEVEL,
+    LEVELS,
     MIN_SCORE,
     NOT_COVERED,
     SYSTEM_PROMPT,
@@ -18,6 +20,7 @@ from construction_safety_rag.answer import (
     clean_citation,
     format_context,
     parse_answer,
+    system_prompt,
 )
 from construction_safety_rag.bm25 import Hit, Index
 from construction_safety_rag.chunks import build_chunks
@@ -438,3 +441,51 @@ def test_the_section_of_a_part_that_was_sent_is_not_a_problem() -> None:
     answer = answer_question("rail", Index(chunks), llm, min_score=0)
 
     assert answer.problems == ()
+
+
+# system_prompt and the levels
+
+
+def test_the_standard_level_is_the_default_and_the_prompt_we_always_had() -> None:
+    assert DEFAULT_LEVEL == "standard"
+    assert system_prompt() == SYSTEM_PROMPT
+    assert system_prompt("standard") == SYSTEM_PROMPT
+    assert LEVELS["standard"] in SYSTEM_PROMPT
+
+
+def test_each_level_puts_its_style_in_the_prompt() -> None:
+    for level, style in LEVELS.items():
+        assert style in system_prompt(level)
+
+
+def test_the_levels_give_different_prompts() -> None:
+    assert len({system_prompt(level) for level in LEVELS}) == len(LEVELS)
+
+
+def test_only_the_style_changes_between_levels() -> None:
+    prompts = {system_prompt(level).replace(LEVELS[level], "STYLE") for level in LEVELS}
+
+    assert len(prompts) == 1
+
+
+def test_an_unknown_level_is_an_error_that_names_the_levels() -> None:
+    with pytest.raises(ValueError, match=r"loud.*plain, standard, expert"):
+        system_prompt("loud")
+
+
+def test_the_level_of_the_question_reaches_the_model() -> None:
+    llm = FakeLLM(reply(citations=["1926.502(b)(1)"]))
+
+    answer_question("How high is the top rail?", Index(CHUNKS), llm, min_score=0, level="plain")
+
+    ((system, _, _),) = llm.calls
+    assert system == system_prompt("plain")
+
+
+def test_an_unknown_level_is_refused_before_the_model_is_called() -> None:
+    llm = FakeLLM(reply())
+
+    with pytest.raises(ValueError):
+        answer_question("top rail", Index(CHUNKS), llm, min_score=0, level="loud")
+
+    assert llm.calls == []

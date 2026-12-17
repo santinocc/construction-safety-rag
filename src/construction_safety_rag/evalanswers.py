@@ -9,7 +9,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from construction_safety_rag.answer import TOP_K, Answer, Retriever, answer_question
+from construction_safety_rag.answer import (
+    DEFAULT_LEVEL,
+    TOP_K,
+    Answer,
+    Retriever,
+    answer_question,
+)
 from construction_safety_rag.bm25 import Hit, Index, search
 from construction_safety_rag.evalset import Question
 from construction_safety_rag.llm import LLMError
@@ -43,7 +49,12 @@ class Evaluation:
 
 
 def run_question(
-    question: Question, index: Index, llm: CachedLLM, retrieve: Retriever | None, top_k: int = TOP_K
+    question: Question,
+    index: Index,
+    llm: CachedLLM,
+    retrieve: Retriever | None,
+    top_k: int = TOP_K,
+    level: str = DEFAULT_LEVEL,
 ) -> AnswerRun:
     """Asks one question the way `csrag ask` does, and records what happened."""
     sent: list[Hit] = []
@@ -55,7 +66,7 @@ def run_question(
 
     calls_before = llm.calls
     started = time.monotonic()
-    answer = answer_question(question.text, index, llm, top_k, retrieve=watched)
+    answer = answer_question(question.text, index, llm, top_k, retrieve=watched, level=level)
     seconds = time.monotonic() - started
     called = llm.calls > calls_before
     best = search(index, question.text, 1)
@@ -71,7 +82,9 @@ def run_question(
     )
 
 
-def trace_record(run: AnswerRun, retrieval: str, model: str) -> dict[str, object]:
+def trace_record(
+    run: AnswerRun, retrieval: str, model: str, level: str = DEFAULT_LEVEL
+) -> dict[str, object]:
     """The line of the trace for one question."""
     return {
         "id": run.question.id,
@@ -80,6 +93,7 @@ def trace_record(run: AnswerRun, retrieval: str, model: str) -> dict[str, object
         "text": run.question.text,
         "retrieval": retrieval,
         "model": model,
+        "level": level,
         "gate_score": round(run.gate_score, 3),
         "sent": list(run.sent),
         "called_model": run.called_model,
@@ -104,6 +118,7 @@ def evaluate_answers(
     trace: TraceWriter | None = None,
     top_k: int = TOP_K,
     pause: float = 0.0,
+    level: str = DEFAULT_LEVEL,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Evaluation:
     """Asks the questions in order and stops, without asking more, before the budget is passed.
@@ -126,13 +141,13 @@ def evaluate_answers(
         if spent + TOKENS_PER_CALL > max_tokens:
             return Evaluation(tuple(runs), stopped_early=True)
         try:
-            run = run_question(question, index, llm, retrieve, top_k)
+            run = run_question(question, index, llm, retrieve, top_k, level)
         except LLMError as error:
             return Evaluation(tuple(runs), stopped_early=True, error=str(error))
         spent += run.tokens
         runs.append(run)
         if trace is not None:
-            trace.write(trace_record(run, retrieval, llm.model))
+            trace.write(trace_record(run, retrieval, llm.model, level))
         if run.called_model and not run.cached:
             sleep(pause)
     return Evaluation(tuple(runs), stopped_early=False)

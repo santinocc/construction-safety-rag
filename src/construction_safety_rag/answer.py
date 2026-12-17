@@ -26,7 +26,26 @@ NOT_COVERED = (
     "this question."
 )
 
-SYSTEM_PROMPT = """\
+# How the answer is written, by level. Only the style changes: the excerpts, the refusals and
+# the citations are the same at every level, and the numbers and conditions must stay exact.
+LEVELS = {
+    "plain": (
+        "Answer in plain, simple English for a worker on site: short sentences and everyday "
+        "words, and explain a technical term if you must use it. Keep every number, unit and "
+        "condition exactly as the rule gives it."
+    ),
+    "standard": (
+        "Answer in plain English, in a few sentences. Say what the rule requires, with its numbers."
+    ),
+    "expert": (
+        "Answer precisely, for a safety manager: use the terms of the rule, give the exact "
+        "numbers, units and conditions, and the exceptions that apply, and say which cited "
+        "excerpt each point comes from."
+    ),
+}
+DEFAULT_LEVEL = "standard"
+
+PROMPT_TEMPLATE = """\
 You explain US construction safety rules (OSHA 29 CFR Part 1926: subparts L scaffolds, M fall \
 protection, P excavations, X stairways and ladders). You are given numbered excerpts of the \
 rules, each starting with its label in square brackets, and a question.
@@ -39,8 +58,21 @@ case, another kind of thing, another number) but not this one, set "answered" to
 what is missing, instead of answering the related question.
 - Put in "citations" the label of every excerpt your answer uses, copied exactly as written \
 between the square brackets, and no other label.
-- Answer in plain English, in a few sentences. Say what the rule requires, with its numbers.
+- {style}
 - You explain what the text says. You do not give legal or safety advice."""
+
+SYSTEM_PROMPT = PROMPT_TEMPLATE.format(style=LEVELS[DEFAULT_LEVEL])  # the standard level
+
+
+def system_prompt(level: str = DEFAULT_LEVEL) -> str:
+    """The system prompt for an explanation level: the template with the style of that level.
+
+    An unknown level is a ValueError that names the levels there are.
+    """
+    if level not in LEVELS:
+        raise ValueError(f"unknown level {level!r}; choose one of: {', '.join(LEVELS)}")
+    return PROMPT_TEMPLATE.format(style=LEVELS[level])
+
 
 USER_TEMPLATE = "Excerpts:\n\n{context}\n\nQuestion: {question}"
 
@@ -148,6 +180,7 @@ def answer_question(
     top_k: int = TOP_K,
     min_score: float = MIN_SCORE,
     retrieve: Retriever | None = None,
+    level: str = DEFAULT_LEVEL,
 ) -> Answer:
     """Answers a question from the regulations.
 
@@ -155,9 +188,11 @@ def answer_question(
     is "not covered" when no chunk of `index` matches its words, or the best BM25 score is below
     `min_score`: that gate stays on BM25 because its scores mean something on their own, while the
     scores of a combined search only say how the chunks rank. Then the answer is NOT_COVERED and
-    the model is not called. Otherwise the chunks go to the model, and the answer gets `problems`
-    when it is an answer without citations, or cites a path that was not among the chunks.
+    the model is not called. Otherwise the chunks go to the model, which writes in the style of
+    `level`, and the answer gets `problems` when it is an answer without citations, or cites a
+    path that was not among the chunks.
     """
+    system = system_prompt(level)
     keyword_hits = search(index, question, 1)
     if not keyword_hits or keyword_hits[0].score < min_score:
         return Answer(False, NOT_COVERED, ())
@@ -165,7 +200,7 @@ def answer_question(
     if not hits:
         return Answer(False, NOT_COVERED, ())
     user = USER_TEMPLATE.format(context=format_context(hits), question=question)
-    answer = parse_answer(llm.complete(SYSTEM_PROMPT, user, ANSWER_SCHEMA))
+    answer = parse_answer(llm.complete(system, user, ANSWER_SCHEMA))
     problems = []
     if answer.answered and not answer.citations:
         problems.append("the answer has no citations")

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from construction_safety_rag import cli, db
-from construction_safety_rag.answer import NOT_COVERED, TOP_K
+from construction_safety_rag.answer import LEVELS, NOT_COVERED, TOP_K
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.embeddings import Embedder, EmbeddingError
 from construction_safety_rag.llm import LLM, LLMError
@@ -20,9 +20,11 @@ class FakeLLM:
         self.raw = raw
         self.error = error
         self.users: list[str] = []
+        self.systems: list[str] = []
 
     def complete(self, system: str, user: str, schema: Mapping[str, Any]) -> str:
         self.users.append(user)
+        self.systems.append(system)
         if self.error:
             raise self.error
         return self.raw
@@ -282,3 +284,30 @@ def test_a_missing_embedding_library_is_an_error_in_vector_mode(
 
     assert code == 1
     assert "error: the embedding library is not installed" in capsys.readouterr().err
+
+
+def test_the_level_changes_how_the_model_is_asked_to_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    llm = FakeLLM(reply(citations=["1926.502(b)(1)"]))
+    use(monkeypatch, llm)
+
+    cli.main(["ask", "--retrieval", "bm25", "--level", "expert", QUESTION])
+
+    assert LEVELS["expert"] in llm.systems[0]
+
+
+def test_the_default_level_is_standard(monkeypatch: pytest.MonkeyPatch) -> None:
+    llm = FakeLLM(reply(citations=["1926.502(b)(1)"]))
+    use(monkeypatch, llm)
+
+    cli.main(["ask", "--retrieval", "bm25", QUESTION])
+
+    assert LEVELS["standard"] in llm.systems[0]
+
+
+def test_a_level_that_does_not_exist_is_refused_by_the_command_line() -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["ask", "--level", "loud", QUESTION])
+
+    assert stop.value.code == 2

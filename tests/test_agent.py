@@ -4,6 +4,7 @@ from typing import Any
 
 from construction_safety_rag.agent import (
     AGENT_PROMPT,
+    ANSWER_NUDGE,
     BAD_TOOL_CALL,
     BAD_TOOL_CALL_PROBLEM,
     MAX_STEPS,
@@ -210,13 +211,34 @@ def test_several_calls_in_one_reply_are_all_answered() -> None:
     assert [message["tool_call_id"] for message in results] == ["s1", "s2"]
 
 
-def test_a_reply_with_text_and_no_tool_call_is_not_an_answer() -> None:
-    llm = FakeChat(ChatReply("It is 42 inches, I think."))
+def test_two_replies_with_text_and_no_tool_call_are_not_an_answer() -> None:
+    llm = FakeChat(ChatReply("It is 42 inches, I think."), ChatReply("Really, 42 inches."))
 
     result = run_agent("How high is the top rail?", llm, box())
 
-    assert result.answer == Answer(False, "It is 42 inches, I think.", (), (NO_ANSWER_CALL,))
-    assert result.steps == 1 and result.tools == ()
+    assert result.answer == Answer(False, "Really, 42 inches.", (), (NO_ANSWER_CALL,))
+    assert result.steps == 2 and result.tools == ()
+
+
+def test_a_reply_with_text_gets_one_nudge_and_the_agent_may_then_answer() -> None:
+    llm = FakeChat(ChatReply("It is 42 inches, I think."), calls(answer_call(citations=())))
+
+    result = run_agent("How high is the top rail?", llm, box())
+
+    assert result.answer.answered
+    assert result.steps == 2
+    nudged = llm.seen[1]
+    assert nudged[-2] == {"role": "assistant", "content": "It is 42 inches, I think."}
+    assert nudged[-1] == {"role": "user", "content": ANSWER_NUDGE}
+
+
+def test_the_nudge_is_given_once_in_a_turn() -> None:
+    llm = FakeChat(ChatReply("text"), calls(search()), ChatReply("more text"), calls(answer_call()))
+
+    result = run_agent("How high is the top rail?", llm, box())
+
+    assert result.answer.problems == (NO_ANSWER_CALL,)
+    assert result.tools == ("search_rules",)
 
 
 def test_an_agent_that_keeps_searching_stops_at_the_step_limit() -> None:

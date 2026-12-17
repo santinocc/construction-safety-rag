@@ -25,7 +25,8 @@ How to work:
 - Call search_rules with the words the rule is likely to use. Call open_section to read a whole \
 section. Search again with other words if the excerpts do not answer the question.
 - Finish by calling answer, once, always: with answered=true and the answer, or answered=false \
-when the excerpts do not answer the question.
+when the excerpts do not answer the question. Do this also when the earlier answers in this \
+conversation are plain text: they were written by the answer tool, and you must still call it.
 
 Rules:
 - Use only what the tools showed you. Never answer from memory.
@@ -38,6 +39,7 @@ the square brackets, and no other label.
 - You explain what the text says. You do not give legal or safety advice."""
 
 NO_ANSWER_CALL = "the model did not call the answer tool"
+ANSWER_NUDGE = "Call the answer tool now with your answer. Do not reply with plain text."
 STEP_LIMIT = "The agent could not finish within its step limit."
 STEP_LIMIT_PROBLEM = "the agent reached the step limit without an answer"
 BAD_TOOL_CALL = "The agent could not finish: the model wrote a tool call that could not be read."
@@ -105,6 +107,7 @@ def run_agent(
     ]
     used: list[str] = []
     failures = 0
+    nudged = False
     for step in range(1, max_steps + 1):
         try:
             reply = llm.chat(messages, TOOLS)
@@ -116,8 +119,12 @@ def run_agent(
             continue
         messages.append(reply.as_message())
         if not reply.tool_calls:
-            answer = Answer(False, reply.content, (), (NO_ANSWER_CALL,))
-            return AgentResult(answer, step, tuple(used))
+            if nudged:
+                answer = Answer(False, reply.content, (), (NO_ANSWER_CALL,))
+                return AgentResult(answer, step, tuple(used))
+            nudged = True
+            messages.append({"role": "user", "content": ANSWER_NUDGE})
+            continue
         for call in reply.tool_calls:
             used.append(call.name)
             if call.name == ANSWER_TOOL:

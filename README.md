@@ -31,6 +31,7 @@ Stage 5 (the full evaluation, in progress):
 - [x] `csrag eval-answers` and `csrag eval-report`: the answers measured on Groq (key facts, citations, refusals), with a cache, a trace file for each run and a budget of tokens ("Measuring the answers")
 - [x] a re-ranking model as a fourth way of searching, a second embedding model tried and dropped, and two models of Groq compared
 - [x] a check of the yes or no for 3 questions with a wrong premise (`verdict` in the questions file; the answer must start with that word). The other yes or no questions are still read by hand
+- [x] a second "not covered" check for the `rerank` search, on the best re-ranking score (see the tuning table)
 - [x] three explanation levels (`plain`, `standard`, `expert`), measured once on the dev questions; the first wording of two of them changed the decisions, and the new wording has not been measured yet
 
 Not done yet:
@@ -205,6 +206,7 @@ Every change below was made after seeing results on the `dev` questions, so thos
 | A citation of a section is accepted when a part of it was sent, and the text after the brackets is ignored | Without this, citing `1926.450(b)` when `(b) (part 2)` was sent was a false alarm | Fewer false problems |
 | The re-ranking model as a fourth way of searching | The right section ranked low | Better ranking, but it made one near miss worse (below) |
 | A rule in the prompt: answer only the question that was asked | With re-ranking, "At what height is a scaffold required?" was answered 3 times of 3 with the rules for designing tall scaffolds. With plain `hybrid` it was refused 3 of 3 | On 24 `dev` questions: not-covered refused 6 of 6 (before 5 of 6), answers with problems 0 of 14 (before 2 of 17), covered answered 14 of 18 (before 16 of 18). One of the two losses is a retrieval miss turned into an honest refusal, the other a hedge on a two-case question. I kept the rule and did not reword it for one question |
+| A second "not covered" check for the `rerank` search: the model is not asked when the best re-ranking score is under -2.0 (`RERANK_MIN_SCORE`) | The BM25 check stops 0 of 7 not-covered questions, and each one the model refuses still costs a call of a free allowance | On the 27 `dev` questions it stopped 8: 6 of the 7 not-covered ones (the model had refused all 7 anyway, so refusals did not improve; 6 calls were saved) and 2 covered ones that retrieval had already missed. One of them (`utility-lines-near-dig`) had been answered, without its key fact, and is now refused. The limit was chosen on these same questions, so it is optimistic; it is checked once on the `test` split. It does not stop the near miss about scaffold heights (score 7.3) |
 | The wording of the `plain` and `expert` levels | The first wording changed what was answered | See "Explanation levels": the new wording is not measured yet |
 
 Known limits that I have not fixed: the retrieval misses above; the near miss of a topic the text covers is the dangerous kind and I have only 2 clean examples on `dev` (both refused with the rule); the `thin-planks` question is doubtful (the section I expect does not mention planks).

@@ -17,6 +17,7 @@ from construction_safety_rag.answer import (
     BadAnswer,
     Retriever,
     answer_question,
+    hit_gate,
 )
 from construction_safety_rag.answerreport import (
     format_answer_summary,
@@ -590,7 +591,15 @@ def run_ask(
     try:
         llm = make_llm()
         index, retrieve = prepare_retrieval(retrieval, date, directory)
-        answer = answer_question(question, index, llm, top_k, retrieve=retrieve, level=level)
+        answer = answer_question(
+            question,
+            index,
+            llm,
+            top_k,
+            retrieve=retrieve,
+            level=level,
+            min_hit_score=hit_gate(retrieval),
+        )
     except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

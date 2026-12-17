@@ -20,6 +20,11 @@ TOP_K = 4  # how many chunks go to the model: about 3-4K tokens, as the free tie
 # A cheap filter, not a detector: on the text of 2026-12-01, questions about other topics scored
 # up to 8.7 on common words and real questions scored from 8.4. Measure again if the chunks change.
 MIN_SCORE = 7.0
+# The second gate, for the "rerank" search only: its best score says how well the question and
+# the chunk fit, and 6 of the 7 dev questions the text does not cover score under -2.0 while
+# 18 of 20 covered ones score over it (tuned on dev, so read it as optimistic; any value between
+# -3.3 and -1.0 gives the same result there). A question it stops is answered without the model.
+RERANK_MIN_SCORE = -2.0
 
 NOT_COVERED = (
     "The text I have (OSHA 29 CFR Part 1926, subparts L, M, P and X) does not seem to cover "
@@ -179,6 +184,21 @@ def check_citations(citations: Sequence[str], hits: Sequence[Hit]) -> list[str]:
     return [c for c in citations if not any(matches(c, path) for path in paths)]
 
 
+def below_gate(hits: Sequence[Hit], threshold: float) -> bool:
+    """Whether the hits are too weak to answer from: the best score is under the threshold.
+
+    The hits may come in any order, and no hits at all are too weak.
+    """
+    if not hits:
+        return True
+    return max(hit.score for hit in hits) < threshold
+
+
+def hit_gate(retrieval: str) -> float | None:
+    """The limit for the scores of the retrieved hits: only the "rerank" search has one."""
+    return RERANK_MIN_SCORE if retrieval == "rerank" else None
+
+
 def answer_question(
     question: str,
     index: Index,
@@ -187,6 +207,7 @@ def answer_question(
     min_score: float = MIN_SCORE,
     retrieve: Retriever | None = None,
     level: str = DEFAULT_LEVEL,
+    min_hit_score: float | None = None,
 ) -> Answer:
     """Answers a question from the regulations.
 
@@ -194,8 +215,11 @@ def answer_question(
     is "not covered" when no chunk of `index` matches its words, or the best BM25 score is below
     `min_score`: that gate stays on BM25 because its scores mean something on their own, while the
     scores of a combined search only say how the chunks rank. Then the answer is NOT_COVERED and
-    the model is not called. Otherwise the chunks go to the model, which writes in the style of
-    `level`, and the answer gets `problems` when it is an answer without citations, or cites a
+    the model is not called. The same happens when `min_hit_score` is given and the retrieved
+    chunks are `below_gate` of it (their scores only mean something for the search that made them,
+    so the caller gives the limit that fits its search, see `hit_gate`). Otherwise the chunks go
+    to the model, which writes in the style of `level`, and the answer gets `problems` when it is
+    an answer without citations, or cites a
     path that was not among the chunks.
     """
     system = system_prompt(level)
@@ -203,7 +227,7 @@ def answer_question(
     if not keyword_hits or keyword_hits[0].score < min_score:
         return Answer(False, NOT_COVERED, ())
     hits = retrieve(question, top_k) if retrieve else search(index, question, top_k)
-    if not hits:
+    if not hits or (min_hit_score is not None and below_gate(hits, min_hit_score)):
         return Answer(False, NOT_COVERED, ())
     user = USER_TEMPLATE.format(context=format_context(hits), question=question)
     answer = parse_answer(llm.complete(system, user, ANSWER_SCHEMA))

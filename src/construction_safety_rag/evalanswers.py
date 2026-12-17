@@ -15,6 +15,7 @@ from construction_safety_rag.answer import (
     Answer,
     Retriever,
     answer_question,
+    hit_gate,
 )
 from construction_safety_rag.bm25 import Hit, Index, search
 from construction_safety_rag.evalset import Question
@@ -55,6 +56,7 @@ def run_question(
     retrieve: Retriever | None,
     top_k: int = TOP_K,
     level: str = DEFAULT_LEVEL,
+    min_hit_score: float | None = None,
 ) -> AnswerRun:
     """Asks one question the way `csrag ask` does, and records what happened."""
     sent: list[Hit] = []
@@ -66,7 +68,15 @@ def run_question(
 
     calls_before = llm.calls
     started = time.monotonic()
-    answer = answer_question(question.text, index, llm, top_k, retrieve=watched, level=level)
+    answer = answer_question(
+        question.text,
+        index,
+        llm,
+        top_k,
+        retrieve=watched,
+        level=level,
+        min_hit_score=min_hit_score,
+    )
     seconds = time.monotonic() - started
     called = llm.calls > calls_before
     best = search(index, question.text, 1)
@@ -141,7 +151,7 @@ def evaluate_answers(
         if spent + TOKENS_PER_CALL > max_tokens:
             return Evaluation(tuple(runs), stopped_early=True)
         try:
-            run = run_question(question, index, llm, retrieve, top_k, level)
+            run = run_question(question, index, llm, retrieve, top_k, level, hit_gate(retrieval))
         except LLMError as error:
             return Evaluation(tuple(runs), stopped_early=True, error=str(error))
         spent += run.tokens

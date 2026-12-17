@@ -11,14 +11,17 @@ from construction_safety_rag.answer import (
     LEVELS,
     MIN_SCORE,
     NOT_COVERED,
+    RERANK_MIN_SCORE,
     SYSTEM_PROMPT,
     TOP_K,
     Answer,
     BadAnswer,
     answer_question,
+    below_gate,
     check_citations,
     clean_citation,
     format_context,
+    hit_gate,
     parse_answer,
     system_prompt,
 )
@@ -500,3 +503,81 @@ def test_a_level_that_is_not_standard_starts_by_asking_whether_the_excerpts_answ
 
 def test_the_plain_level_keeps_the_numbers_and_their_conditions() -> None:
     assert "every number, unit and condition" in LEVELS["plain"]
+
+
+# below_gate and hit_gate
+
+
+def scored(*scores: float) -> list[Hit]:
+    return [Hit(chunk(f"1926.502({n})", "text"), score) for n, score in enumerate(scores)]
+
+
+def test_hits_whose_best_score_is_under_the_threshold_are_too_weak() -> None:
+    assert below_gate(scored(-5.0, -3.0), -2.0) is True
+    assert below_gate(scored(1.0, -3.0), -2.0) is False
+
+
+def test_a_score_equal_to_the_threshold_is_not_too_weak() -> None:
+    assert below_gate(scored(-2.0, -4.0), -2.0) is False
+
+
+def test_the_order_of_the_hits_does_not_matter_to_the_gate() -> None:
+    assert below_gate(scored(-9.0, -1.0, -5.0), -2.0) is False
+    assert below_gate(scored(-1.0, -9.0, -5.0), -2.0) is False
+
+
+def test_no_hits_are_too_weak() -> None:
+    assert below_gate([], -2.0) is True
+
+
+def test_only_the_rerank_search_has_a_limit_for_its_hits() -> None:
+    assert hit_gate("rerank") == RERANK_MIN_SCORE
+    assert hit_gate("hybrid") is None
+    assert hit_gate("bm25") is None
+    assert hit_gate("vector") is None
+
+
+def test_weak_hits_are_not_covered_and_the_model_is_not_called() -> None:
+    llm = FakeLLM(reply())
+
+    answer = answer_question(
+        "top rail",
+        Index(CHUNKS),
+        llm,
+        min_score=0,
+        retrieve=lambda question, top_k: scored(-5.0),
+        min_hit_score=-2.0,
+    )
+
+    assert answer == Answer(False, NOT_COVERED, ())
+    assert llm.calls == []
+
+
+def test_strong_hits_go_to_the_model_with_a_limit_on() -> None:
+    llm = FakeLLM(reply(citations=["1926.502(0)"]))
+
+    answer = answer_question(
+        "top rail",
+        Index(CHUNKS),
+        llm,
+        min_score=0,
+        retrieve=lambda question, top_k: scored(3.0),
+        min_hit_score=-2.0,
+    )
+
+    assert answer.answered
+    assert len(llm.calls) == 1
+
+
+def test_without_a_limit_weak_hits_still_go_to_the_model() -> None:
+    llm = FakeLLM(reply())
+
+    answer_question(
+        "top rail",
+        Index(CHUNKS),
+        llm,
+        min_score=0,
+        retrieve=lambda question, top_k: scored(-5.0),
+    )
+
+    assert len(llm.calls) == 1

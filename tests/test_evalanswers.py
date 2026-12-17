@@ -57,6 +57,23 @@ def cached(tmp_path: Path, inner: CitingLLM | None = None) -> CachedLLM:
 # run_question
 
 
+def test_the_hits_gate_stops_a_question_before_the_model(tmp_path: Path) -> None:
+    llm = CitingLLM()
+    weak = [Hit(hit.chunk, -5.0) for hit in search(INDEX, TOP_RAIL, 2)]
+
+    run = run_question(
+        covered("rail", TOP_RAIL),
+        INDEX,
+        cached(tmp_path, llm),
+        lambda q, k: weak,
+        min_hit_score=-2.0,
+    )
+
+    assert run.answer.text == NOT_COVERED
+    assert not run.called_model
+    assert llm.calls == 0
+
+
 def test_a_question_that_reaches_the_model_is_recorded(tmp_path: Path) -> None:
     llm = cached(tmp_path)
 

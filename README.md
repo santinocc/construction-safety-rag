@@ -26,12 +26,16 @@ Stage 4 (LangChain and LlamaIndex, optional group `frameworks`):
 
 Stage 5 (the full evaluation, in progress):
 
-- [x] the evaluation set grew to 36 questions (see "The evaluation questions") and has a new kind, `ambiguous`
-- [x] `csrag eval-retrieval`: where the right section ranks for each way of searching, with confidence intervals, and what the "not covered" check does. It uses no language model, so it costs nothing. The first results are in "Measuring the retrieval"
+- [x] the evaluation set grew to 41 questions (see "The evaluation questions") and has a new kind, `ambiguous`
+- [x] `csrag eval-retrieval`: where the right section ranks for each way of searching (words, meaning, both, and both plus a re-ranking model), with confidence intervals, and what the "not covered" check does. It uses no language model, so it costs nothing ("Measuring the retrieval")
+- [x] `csrag eval-answers` and `csrag eval-report`: the answers measured on Groq (key facts, citations, refusals), with a cache, a trace file for each run and a budget of tokens ("Measuring the answers")
+- [x] a re-ranking model as a fourth way of searching, a second embedding model tried and dropped, and two models of Groq compared
+- [x] a check of the yes or no for 3 questions with a wrong premise (`verdict` in the questions file; the answer must start with that word). The other yes or no questions are still read by hand
+- [x] three explanation levels (`plain`, `standard`, `expert`), measured once on the dev questions; the first wording of two of them changed the decisions, and the new wording has not been measured yet
 
 Not done yet:
 
-- [ ] Stage 5, the rest: the answers (key facts, citations, refusals) measured with Groq, comparing embedding models and Groq models, explanation levels, tracing, and reading the test questions once
+- [ ] Stage 5, the rest: the new wording of the levels measured on Groq, reading the test questions once (`--final`) and the results on them
 - [ ] Stage 6: an agent with tools, memory and guardrails
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -77,7 +81,7 @@ What happens, in order:
 1. The paragraphs are grouped into chunks: all the paragraphs under the first two levels of a path, such as `1926.502(b)(2)`. A group longer than 1,200 characters is cut at a paragraph boundary into `(part 1)`, `(part 2)` and so on.
 2. BM25 scores every chunk against the question, on its section heading and its text. Numbers such as `1926.501` or `6.5` stay whole words.
 3. If no chunk matches, or the best BM25 score is under 7.0, the answer is "not covered" and **the model is not called**. This check is always on BM25, whichever way of searching is chosen, because a BM25 score means something on its own and a combined score only says how the chunks rank.
-4. The chunks to send are found with `--retrieval`: `bm25` (the words only), `vector` (the meaning only) or `hybrid` (the default: the best 20 of each, combined, then the best 4). The 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.
+4. The chunks to send are found with `--retrieval`: `bm25` (the words only), `vector` (the meaning only), `hybrid` (the default: the best 20 of each, combined, then the best 4) or `rerank` (the best 20 of `hybrid`, put in order again by a small model; it needs `uv sync --group embeddings`). The 4 best chunks go to the model (default `openai/gpt-oss-120b`, set with `GROQ_MODEL`) with a prompt that tells it to answer only from them. The answer must be JSON in a fixed shape: whether it answered, the text, and the sections it cites.
 5. Each cited section must be one of the chunks that were sent. If an answer has no citation, or cites something that was not sent, the answer is still printed, a `warning:` goes to stderr and the exit code is 2. Errors, such as a missing or expired key, exit with 1.
 
 Only the question and the four chunks of regulation text are sent to Groq. The free tier of my account allows about 8,000 tokens a minute, so a question costs about half of a minute's allowance; the client waits and retries when Groq says to. Check your own limits in the Groq console.
@@ -94,7 +98,7 @@ What this stage does not do:
   (In bold, the section that answers the question.) Hybrid put the answering section first in these two, and in two other questions I tried, but six questions say little. Vector search alone also returned sections about other things whose words are close in meaning, such as `452(p)(1)` for the scaffold question.
 - The 7.0 limit is a cheap filter, not a detector. On my samples, questions about other topics scored up to 8.7 on common words such as "how" and "what", and real questions started at 8.4. A question about a topic near the text (for example cranes) still reaches the model, which should then refuse. Whether it does is for the evaluation (Stage 5) to measure.
 - A checked citation shows that the section was sent, not that the answer is right. A model can leave out a part of a rule or add a word: the answer shown above does not mention the note on stilts that is in `1926.502(b)(1)`. The evaluation (Stage 5) has not been run, so I cannot say how often this happens.
-- One explanation level, no conversation: each question stands alone. The assistant never asks for more details: an ambiguous question, such as "at what height do I need fall protection?" (6 feet at an edge, 10 feet on a scaffold, 24 feet on a fixed ladder), gets one answer. Listing the cases is planned for after the evaluation, and asking back for Stage 6.
+- No conversation: each question stands alone. The assistant never asks for more details: an ambiguous question, such as "at what height do I need fall protection?" (6 feet at an edge, 10 feet on a scaffold, 24 feet on a fixed ladder), gets one answer. Listing the cases is planned for after the evaluation, and asking back for Stage 6. The answer can be written at three levels (`--level plain|standard|expert`, see "Explanation levels").
 
 ## Indexing the chunks
 
@@ -113,21 +117,21 @@ uv run csrag index             # about 25 seconds: 722 chunks embedded and store
 
 ## The evaluation questions
 
-`eval/questions.toml` has 36 questions, written by me from the text of the rules, not from what the search returns, so they are not biased to what already works. There are three kinds:
+`eval/questions.toml` has 41 questions, written by me from the text of the rules, not from what the search returns, so they are not biased to what already works. There are three kinds:
 
-- `answerable` (24): the text answers it. It lists the sections that answer it and some words or numbers that a correct answer must contain (`6 feet`).
+- `answerable` (26): the text answers it. It lists the sections that answer it and some words or numbers that a correct answer must contain (`6 feet`).
 - `ambiguous` (2): the answer depends on the case, such as "at what height does fall protection start?" (6 feet at an edge, 10 on a scaffold, 24 on a fixed ladder). It lists one section and one key fact for each case, at least two.
-- `not_covered` (10): the text does not answer it. Some are about other subparts (lasers, cranes, fire extinguishers), others are near misses: a question that sounds covered but is not (the text mentions corrosive substances only to protect scaffold ropes, and says nothing about a job hazard analysis).
+- `not_covered` (13): the text does not answer it. Some are about other subparts (lasers, cranes, fire extinguishers), others are near misses: a question that sounds covered but is not (the text mentions corrosive substances only to protect scaffold ropes, and says nothing about a job hazard analysis, or about how many days a shored trench may stay open).
 
-Twenty-four questions are `dev`, to tune the system on, and 12 are `test` (every third question in the file), which will be read once, at the end of Stage 5.
+Twenty-seven questions are `dev`, to tune the system on, and 14 are `test`, which will be read once, at the end of Stage 5. The first 36 were split by taking every third question for `test`; the five added later were placed by hand, so that near misses are on both sides.
 
 ```sh
-uv run csrag eval-check     # 36 questions are fine: dev 24, test 12; answerable 24, ambiguous 2, not covered 10
+uv run csrag eval-check     # 41 questions are fine: dev 27, test 14; answerable 26, ambiguous 2, not covered 13
 ```
 
-`eval-check` finds repeated ids, answerable and ambiguous questions without sections or facts, ambiguous ones with only one case, sections that do not exist in the text, and unknown fields. A test also checks the real file, so CI fails on a bad question.
+`eval-check` finds repeated ids, answerable and ambiguous questions without sections or facts, ambiguous ones with only one case, sections that do not exist in the text, and unknown fields. A test also checks the real file, so CI fails on a bad question. It cannot tell whether a question is labelled right: I labelled two of them wrongly from memory (a ladder rule put in the wrong paragraph, and a question about safety nets marked as "not covered" when the text does answer it) and only found out when the model's answers disagreed with me. Every near miss has to be checked against the text.
 
-What this is not: 36 questions are still few for percentages, so the results below come as counts with intervals. Stage 5 grows the set towards 40 and measures the answers too.
+What this is not: 41 questions are still few for percentages, so the results below come as counts with intervals, and a difference of one or two questions is noise.
 
 ## Measuring the retrieval
 
@@ -139,19 +143,87 @@ uv run csrag eval-retrieval --split test --final # only once, at the very end
 
 It prints, for each answerable or ambiguous question, the rank of the section that answers it (`>20` if it is not in the first 20), and for each way of searching: how many questions have the right section first (`hit@1`), among the 4 chunks that go to the model (`hit@4`) and among the first 20, as a count with its 95% Wilson interval, and the mean reciprocal rank (MRR). For an ambiguous question the rank is that of the first case found. It uses no language model, so it is free and gives the same numbers every time. The test questions are protected: they need `--final`.
 
-The first results, on the 18 answerable and ambiguous `dev` questions (before any tuning):
+The results on the 20 answerable and ambiguous `dev` questions, with the four ways of searching (`rerank` takes the best 20 of `hybrid` and puts them in order again with a small model that reads the question and each chunk together, `cross-encoder/ms-marco-MiniLM-L-6-v2`, Apache-2.0, 87 MB):
 
 ```
-    bm25  hit@1 3/18 (6%-39%)  hit@4 6/18 (16%-56%)  hit@20 11/18 (39%-80%)  MRR 0.27
-  vector  hit@1 2/18 (3%-33%)  hit@4 10/18 (34%-75%)  hit@20 15/18 (61%-94%)  MRR 0.32
-  hybrid  hit@1 5/18 (12%-51%)  hit@4 9/18 (29%-71%)  hit@20 14/18 (55%-91%)  MRR 0.41
+    bm25  hit@1 4/20 (8%-42%)  hit@4 7/20 (18%-57%)  hit@8 9/20 (26%-66%)  hit@20 12/20 (39%-78%)  MRR 0.29
+  vector  hit@1 4/20 (8%-42%)  hit@4 12/20 (39%-78%)  hit@8 13/20 (43%-82%)  hit@20 17/20 (64%-95%)  MRR 0.39
+  hybrid  hit@1 6/20 (15%-52%)  hit@4 10/20 (30%-70%)  hit@8 12/20 (39%-78%)  hit@20 16/20 (58%-92%)  MRR 0.42
+  rerank  hit@1 9/20 (26%-66%)  hit@4 13/20 (43%-82%)  hit@8 14/20 (48%-85%)  hit@20 16/20 (58%-92%)  MRR 0.53
 ```
 
 What this says, and what it does not:
 
-- Hybrid puts the right section first more often and has the best MRR, but the intervals of the three overlap a lot: with 18 questions, no way of searching can be called better than another. Among the 4 chunks that reach the model, vector (10 of 18) and hybrid (9 of 18) are the same.
-- Seven questions have the right section outside the first 4 for all three ways of searching (`utility-lines-near-dig`, `stair-rails`, `scaffold-max-weight`, `scaffold-blocks-only-access`, `excavation-guardrails`, `thin-planks`, `access-not-a-stairway`), and `thin-planks` is outside the first 20 for all three. These are questions whose words are far from the rule (the rule says "capable of supporting 4 times the maximum intended load", the question says "thin planks"). It is the list to look at before anything is tuned.
-- **The "not covered" check does not work on this set.** The best BM25 score of the 6 not-covered `dev` questions goes from 9.7 to 21.2, and of the answerable ones from 8.6 to 27.2: the scores overlap, no limit separates them, and the current limit (7.0) stops 0 of the 6. Words like "fire", "welding" and "protection" are in the text, so questions about other subjects share them. This was suspected in Stage 2 and is now measured. It means that the only protection against answering a question the text does not cover is the model refusing and the check of its citations, and the answers (next step of Stage 5) are where that will be measured.
+- The re-ranking puts the right section first more often (9 of 20 against 6) and has the best MRR, but the intervals overlap a lot: with 20 questions, none of these can be called better than another with confidence. The numbers before the set grew (18 questions) were the same in direction.
+- A second embedding model (`multilingual-e5-base`, more than twice as large) was tried on the same questions and was not better, so I deleted it (1.1 GB) and kept the small one. The code keeps one table of vectors per model, so another can be tried; I did not keep the numbers of that run.
+- Some questions never reach the first 20 for any way of searching (`stair-rails`, `scaffold-max-weight`, `thin-planks`, `access-not-a-stairway`): their words are far from the rule (the rule says "capable of supporting 4 times the maximum intended load", the question says "thin planks"). Retrieval is the main limit of the answers below, and a larger pool or rewriting the question are ideas I have not tried.
+- **The "not covered" check does not work on this set.** The best BM25 score of the 7 not-covered `dev` questions goes from 9.7 to 21.2, and of the answerable ones from 8.6 to 27.2: the scores overlap, no limit separates them, and the current limit (7.0) stops 0 of the 7. The score of the re-ranking model does better (5 of the 6 first not-covered questions score below -4, and 15 of 18 answerable ones at -1 or above) but it cannot stop a question about a topic the text covers, which is the dangerous kind. It is not used yet.
+
+## Measuring the answers
+
+```sh
+uv run csrag eval-answers --retrieval rerank                    # the dev questions, one call to Groq each
+uv run csrag eval-answers --retrieval rerank --only scaffold-required-height
+uv run csrag eval-answers --level plain                         # plain, standard (default) or expert
+uv run csrag eval-report eval/runs/<a trace>.jsonl              # the report again, free
+uv run csrag eval-report <trace> --against <another trace>      # how many decisions are the same
+```
+
+It asks each question the way `csrag ask` does and writes a trace (one line of JSON for each question: what was sent, what came back, tokens, seconds) in `eval/runs/`. An answer is cached on disk by the model, the prompt, the question and the chunks, so repeating a run costs nothing and a run that stops (the budget of `--max-tokens`, or Groq's daily limit) continues where it stopped. Both folders are ignored by git. The test questions need `--final`.
+
+What is measured, with a 95% Wilson interval for each count:
+
+- **answered when it should / refused when it should**: a covered question must be answered and a not-covered one refused. The answer does not have to be right for this one.
+- **key facts**: how many of the words or numbers of the question appear in the answer (ignoring case, spaces, hyphens and look-alike characters, because the model writes non-breaking hyphens and spaces).
+- **expected sections cited**: the answer cites a section that answers the question (a section cut in parts counts as itself).
+- **answers without problems**: an answer with no citation, or one that cites a section that was not sent, has a problem.
+
+The results on the 27 `dev` questions (20 covered, 7 not covered), `rerank` retrieval, `openai/gpt-oss-120b` and `standard` level, with the temperature at 0:
+
+```
+  answered when it should: 16/20 (58%-92%)
+  refused when it should: 7/7 (65%-100%)
+  every key fact found: 11/20 (34%-74%)
+  every expected section cited: 11/20 (34%-74%)
+  answers without problems: 16/16 (81%-100%)
+```
+
+What this says, and what it does not:
+
+- **The system fails safe.** When retrieval misses the section, the model mostly says that the excerpts do not cover the question, instead of inventing an answer. Refusing all 7 not-covered questions is a good sign, but 7 is a small number, and the check that stops a question without calling the model stops none of them: everything depends on the model refusing.
+- **Retrieval, not the model, is the main limit.** `openai/gpt-oss-20b` on the same questions answered 15 of 20, refused 7 of 7, found every key fact in 9 and cited the right section in 10, with one answer citing a section that was not sent. That is not different from the 120b model with this many questions. The 120b model is the default because of that one unsupported citation. A third model (`qwen`) was left out on purpose.
+- **Key facts cannot see a wrong premise.** "Do I have to use a safety net at an unprotected edge?" is answered "no" by the text (any one of three systems is allowed), but an answer that says "yes, use a net, a guardrail or a personal fall arrest system" has the same words. In an earlier run that scored 2 of 2. For the 3 questions with a wrong premise the file now has a `verdict` ("no"), and the report shows whether the answer starts with it. It is a first-word check: "The answer is no" counts as wrong, so it is strict. On the saved standard run, both dev questions start with "No" (2 of 2, a wide interval). It does not cover the other questions that can be answered yes or no.
+
+### What was changed after looking at the dev results
+
+Every change below was made after seeing results on the `dev` questions, so those numbers are tuned and optimistic. The `test` questions have not been read.
+
+| Change | Why | Effect |
+|---|---|---|
+| Key facts of two questions changed (`balance`, `four or more risers`) | The answers were right and the words I had chosen were too narrow | Two answers that were right stopped counting as wrong. This is a choice made after seeing the answers |
+| The comparison of key facts ignores case, spaces, hyphens and look-alike characters | The model writes narrow no-break spaces and non-breaking hyphens, so correct answers scored 0 | Correct answers stopped counting as wrong |
+| A citation of a section is accepted when a part of it was sent, and the text after the brackets is ignored | Without this, citing `1926.450(b)` when `(b) (part 2)` was sent was a false alarm | Fewer false problems |
+| The re-ranking model as a fourth way of searching | The right section ranked low | Better ranking, but it made one near miss worse (below) |
+| A rule in the prompt: answer only the question that was asked | With re-ranking, "At what height is a scaffold required?" was answered 3 times of 3 with the rules for designing tall scaffolds. With plain `hybrid` it was refused 3 of 3 | On 24 `dev` questions: not-covered refused 6 of 6 (before 5 of 6), answers with problems 0 of 14 (before 2 of 17), covered answered 14 of 18 (before 16 of 18). One of the two losses is a retrieval miss turned into an honest refusal, the other a hedge on a two-case question. I kept the rule and did not reword it for one question |
+| The wording of the `plain` and `expert` levels | The first wording changed what was answered | See "Explanation levels": the new wording is not measured yet |
+
+Known limits that I have not fixed: the retrieval misses above; the near miss of a topic the text covers is the dangerous kind and I have only 2 clean examples on `dev` (both refused with the rule); the `thin-planks` question is doubtful (the section I expect does not mention planks).
+
+### Explanation levels
+
+`--level plain|standard|expert` changes only how the answer is written: the same excerpts, the same refusals and the same citations. The first wording of the levels was measured on the 27 `dev` questions (gpt-oss-120b, `rerank`):
+
+| | standard | plain | expert |
+|---|---|---|---|
+| answered when it should (20) | 16 | 17 | 14 |
+| refused when it should (7) | 7 | **6** | 7 |
+| every key fact found (20) | 11 | 10 | 11 |
+| same answered or refused decision as standard (27) | 27 | **25** | **23** |
+| mean words in an answer | 38 | 36 | 76 |
+
+The first four rows are inside the intervals, so they are noise. The last row is not: the style text also moved how strict the model was. `plain` answered the near miss about scaffold heights, and lost the condition "4 feet or deeper" in the trench question. `expert` refused four questions that `standard` answered correctly (for example because the answer did not say "roof"), and its answers are twice as long. `plain` is not shorter, only simpler in its words.
+
+So the style text of `plain` and `expert` now starts with "if the excerpts answer the question" and ends with "if they do not, follow the rules above", and `eval-report --against` shows how many decisions are the same as another run. Rule set before running it again: both levels must agree with `standard` on at least 26 of 27 decisions, and `plain` must keep the "4 feet" of the trench question; if not, the next step is to decide first and restyle after (two calls). That run is not done yet.
 
 ## Requirements
 

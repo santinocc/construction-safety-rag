@@ -129,6 +129,33 @@ def test_limit_asks_only_the_first_questions(
     assert fake.asked == 1
 
 
+def test_only_asks_the_questions_with_these_ids(
+    tmp_path: Path, questions: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGroq()
+    monkeypatch.setattr(cli, "make_groq", lambda model: fake)
+
+    cli.main(command(tmp_path, questions, "--only", "planks"))
+
+    assert fake.asked == 1
+
+
+def test_an_id_that_is_not_in_the_split_is_an_error(
+    tmp_path: Path,
+    questions: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeGroq()
+    monkeypatch.setattr(cli, "make_groq", lambda model: fake)
+
+    code = cli.main(command(tmp_path, questions, "--only", "secret"))
+
+    assert code == 1
+    assert "no dev question with the id secret" in capsys.readouterr().err
+    assert fake.asked == 0
+
+
 def test_a_second_run_is_answered_from_the_cache(
     tmp_path: Path,
     questions: Path,

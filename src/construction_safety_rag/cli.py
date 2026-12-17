@@ -163,6 +163,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit", type=int, help="ask only the first N questions of the split (a small trial)"
     )
     answers.add_argument(
+        "--only", nargs="+", metavar="ID", help="ask only the questions with these ids"
+    )
+    answers.add_argument(
         "--max-tokens",
         type=int,
         default=DEFAULT_MAX_TOKENS,
@@ -345,6 +348,7 @@ def run_eval_answers(
     retrieval: str,
     model: str | None,
     limit: int | None,
+    only: Sequence[str] | None,
     max_tokens: int,
     pause: float,
     cache: Path,
@@ -364,6 +368,11 @@ def run_eval_answers(
         return 1
     try:
         questions = [question for question in load_questions(file) if question.split == split]
+        if only:
+            unknown = [name for name in only if name not in {q.id for q in questions}]
+            if unknown:
+                raise EvalSetError(f"no {split} question with the id {', '.join(unknown)}")
+            questions = [question for question in questions if question.id in only]
         questions = questions[:limit] if limit is not None else questions
         groq = make_groq(model)
         index, retrieve = prepare_retrieval(retrieval, date, directory)
@@ -570,6 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.retrieval,
             args.model,
             args.limit,
+            args.only,
             args.max_tokens,
             args.pause,
             args.cache,

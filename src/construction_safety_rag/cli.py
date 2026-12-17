@@ -6,14 +6,17 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
+from construction_safety_rag.agent import MAX_STEPS, run_agent
+from construction_safety_rag.agenttools import ToolBox
 from construction_safety_rag.answer import (
     DEFAULT_LEVEL,
     LEVELS,
     TOP_K,
+    Answer,
     BadAnswer,
     Retriever,
     answer_question,
@@ -60,7 +63,8 @@ from construction_safety_rag.evalset import (
     load_questions,
 )
 from construction_safety_rag.llm import LLM, GroqClient, LLMError, groq_from_env
-from construction_safety_rag.llmcache import CachedLLM
+from construction_safety_rag.llmcache import CachedChat, CachedLLM
+from construction_safety_rag.memory import remember
 from construction_safety_rag.parser import load_sections
 from construction_safety_rag.rerank import Reranker, rerank_search, reranker_from_env
 from construction_safety_rag.retrieval import hybrid_search, vector_search
@@ -268,6 +272,46 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
     ask.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+    agent = commands.add_parser(
+        "agent",
+        help="ask with the agent: it searches the rules with tools, and remembers the last turns",
+    )
+    agent.add_argument(
+        "question", nargs="?", help="one question; without it, type questions until an empty line"
+    )
+    agent.add_argument(
+        "--retrieval",
+        choices=RETRIEVAL_MODES,
+        default="rerank",
+        help="how the search tool finds the sections (default: %(default)s)",
+    )
+    agent.add_argument(
+        "--model", help="the Groq model (default: GROQ_MODEL from the environment, or gpt-oss-120b)"
+    )
+    agent.add_argument(
+        "--max-steps",
+        type=int,
+        default=MAX_STEPS,
+        help="most model calls for one question (default: %(default)s)",
+    )
+    agent.add_argument(
+        "--memory",
+        type=int,
+        default=4,
+        help="how many earlier questions are remembered; 0 for none (default: %(default)s)",
+    )
+    agent.add_argument(
+        "--verbose", action="store_true", help="say how many model calls and which tools were used"
+    )
+    agent.add_argument(
+        "--cache", type=Path, default=Path(".eval-cache"), help="where the replies are kept"
+    )
+    agent.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    agent.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
     return parser
@@ -603,6 +647,12 @@ def run_ask(
     except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    show_answer(answer)
+    return 2 if answer.problems else 0
+
+
+def show_answer(answer: Answer) -> None:
+    """Prints an answer the way `ask` does: the text, the sources, the notice and the warnings."""
     print(answer.text)
     if answer.citations:
         print("\nSources:")
@@ -612,7 +662,55 @@ def run_ask(
         print("\nEducational only: not legal or safety advice.")
     for problem in answer.problems:
         print(f"warning: {problem}", file=sys.stderr)
-    return 2 if answer.problems else 0
+
+
+def typed_questions() -> Iterator[str]:
+    """The questions the user types, one at a time, until an empty line, "exit" or the end."""
+    while True:
+        try:
+            text = input("question> ").strip()
+        except EOFError:
+            return
+        if not text or text.lower() == "exit":
+            return
+        yield text
+
+
+def run_agent_chat(
+    question: str | None,
+    retrieval: str,
+    model: str | None,
+    max_steps: int,
+    memory: int,
+    verbose: bool,
+    cache: Path,
+    date: str,
+    directory: Path,
+) -> int:
+    """Answers with the agent: the question given, or the ones typed, with a short memory."""
+    try:
+        groq = make_groq(model)
+        chat = CachedChat(groq, cache, groq.model)
+        index, retrieve = prepare_retrieval(retrieval, date, directory)
+    except (LLMError, db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    history: list[dict[str, str]] = []
+    problems = False
+    for text in iter([question]) if question else typed_questions():
+        try:
+            result = run_agent(text, chat, ToolBox(index, retrieve), history, max_steps)
+        except LLMError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        show_answer(result.answer)
+        if verbose:
+            used = ", ".join(result.tools) or "no tools"
+            print(f"[{result.steps} model calls: {used}]", file=sys.stderr)
+        problems = problems or bool(result.answer.problems)
+        history = remember(history, text, result.answer, memory)
+        print()
+    return 2 if problems else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -655,6 +753,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ask":
         return run_ask(
             args.question, args.top_k, args.date, args.directory, args.retrieval, args.level
+        )
+    if args.command == "agent":
+        return run_agent_chat(
+            args.question,
+            args.retrieval,
+            args.model,
+            args.max_steps,
+            args.memory,
+            args.verbose,
+            args.cache,
+            args.date,
+            args.directory,
         )
     parser.print_help()
     return 0

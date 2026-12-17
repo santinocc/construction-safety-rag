@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from construction_safety_rag.answer import Answer
 from construction_safety_rag.answerreport import (
     format_answer_summary,
@@ -98,3 +100,31 @@ def test_the_comparison_only_counts_the_questions_both_runs_asked() -> None:
     line = format_comparison([GOOD, REFUSED], [GOOD], "x")
 
     assert line == "same decision as x: 1/1"
+
+
+def with_verdict(base: AnswerRun, verdict: str) -> AnswerRun:
+    return replace(base, question=replace(base.question, verdict=verdict))
+
+
+def test_a_question_with_a_verdict_shows_whether_the_answer_starts_with_it() -> None:
+    right = with_verdict(run("a", "answerable", True, "No. 42 inches and 36 inches"), "no")
+    wrong = with_verdict(run("b", "answerable", True, "Yes, 42 inches"), "no")
+    refused = with_verdict(run("c", "answerable", False, "not covered"), "no")
+
+    lines = format_answers([right, wrong, refused, GOOD]).splitlines()
+
+    assert "verdict ok" in lines[0]
+    assert "verdict WRONG" in lines[1]
+    assert "verdict WRONG" in lines[2]
+    assert "verdict" not in lines[3]
+
+
+def test_the_summary_counts_the_verdicts_only_when_a_question_has_one() -> None:
+    right = with_verdict(run("a", "answerable", True, "No. 42 inches"), "no")
+    wrong = with_verdict(run("b", "answerable", True, "The answer is no"), "no")
+
+    with_checks = format_answer_summary([right, wrong, GOOD])
+    without = format_answer_summary([GOOD, HALF])
+
+    assert "starts with the right yes or no: 1/2" in with_checks
+    assert "yes or no" not in without

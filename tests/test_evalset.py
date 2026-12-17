@@ -352,3 +352,37 @@ def test_the_questions_file_of_the_project_is_valid(capsys: pytest.CaptureFixtur
     code = cli.main(["eval-check"])
 
     assert code == 0, capsys.readouterr().err
+
+
+# verdict
+
+
+def test_the_verdict_is_read_and_is_empty_when_missing(tmp_path: Path) -> None:
+    text = (
+        GOOD
+        + 'verdict = "no"\n\n[[question]]\n'
+        + ('id = "other"\ntext = "x?"\nkind = "not_covered"\nsplit = "dev"\n')
+    )
+    # the verdict line above belongs to the last block of GOOD
+    first, second, third = load_questions(write(tmp_path, text))
+
+    assert first.verdict == ""
+    assert second.verdict == "no"
+    assert third.verdict == ""
+
+
+@pytest.mark.parametrize("value", ["maybe", "Yes", "true"])
+def test_a_verdict_must_be_yes_or_no(tmp_path: Path, value: str) -> None:
+    text = GOOD + f'verdict = "{value}"\n'
+
+    with pytest.raises(EvalSetError, match="verdict must be one of yes, no"):
+        load_questions(write(tmp_path, text))
+
+
+def test_a_not_covered_question_must_not_have_a_verdict() -> None:
+    covered = Question("a", "t?", "answerable", "dev", ("1926.502(b)(1)",), ("x",), "", "no")
+    refused = Question("b", "t?", "not_covered", "dev", (), (), "", "yes")
+
+    assert check_questions([covered, refused], KNOWN) == [
+        "b: a not_covered question has no verdict"
+    ]

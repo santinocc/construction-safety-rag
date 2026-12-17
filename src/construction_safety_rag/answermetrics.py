@@ -1,10 +1,11 @@
 """Judging an answer against what the question says it should have: facts, citations, refusal."""
 
+import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 
 from construction_safety_rag.chunks import matches
-from construction_safety_rag.evalset import COVERED, KINDS
+from construction_safety_rag.evalset import COVERED, KINDS, VERDICTS
 
 
 def _plain(text: str) -> str:
@@ -51,6 +52,20 @@ def refusal_correct(kind: str, answered: bool) -> bool:
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}: choose from {', '.join(KINDS)}")
     return answered == (kind in COVERED)
+
+
+def first_verdict(text: str) -> str | None:
+    """ "yes" or "no" when the answer starts with that word, otherwise None.
+
+    Upper and lower case and the signs before the word do not matter: "No, a net..." and
+    "\"NO.\" ..." give "no". Only the first word counts, and it must be the whole word: "Nobody
+    ..." and "Not allowed" give None, and so does a text that starts with a number or is empty.
+    """
+    match = re.match(r"\W*([a-z]+)", text.lower())
+    if match is None:
+        return None
+    word = match.group(1)
+    return word if word in VERDICTS else None
 
 
 def decisions_that_differ(answered: Mapping[str, bool], reference: Mapping[str, bool]) -> list[str]:

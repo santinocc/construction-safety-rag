@@ -4,6 +4,7 @@ from construction_safety_rag.answermetrics import (
     decisions_that_differ,
     expected_cited,
     facts_found,
+    first_verdict,
     refusal_correct,
 )
 
@@ -138,3 +139,39 @@ def test_a_question_that_only_one_run_asked_is_not_compared() -> None:
 
 def test_two_empty_runs_do_not_differ() -> None:
     assert decisions_that_differ({}, {}) == []
+
+
+# first_verdict
+
+
+def test_an_answer_that_starts_with_yes_or_no_gives_it() -> None:
+    assert first_verdict("Yes, a top rail may be higher than 42 inches.") == "yes"
+    assert first_verdict("No. A safety net is one of three systems.") == "no"
+
+
+def test_upper_and_lower_case_do_not_matter_for_the_verdict() -> None:
+    assert first_verdict("NO, it is not enough.") == "no"
+    assert first_verdict("yEs") == "yes"
+
+
+def test_spaces_and_signs_before_the_word_do_not_matter() -> None:
+    assert first_verdict('  "No," says the rule.') == "no"
+    assert first_verdict("\n- **Yes** it does") == "yes"
+
+
+def test_only_the_first_word_counts() -> None:
+    assert first_verdict("The answer is no.") is None
+    assert first_verdict("It depends. Yes for scaffolds, no for ladders.") is None
+
+
+def test_a_word_that_only_starts_with_yes_or_no_is_not_a_verdict() -> None:
+    assert first_verdict("Nobody may stand there.") is None
+    assert first_verdict("Not allowed.") is None
+    assert first_verdict("Yesterday's rule changed.") is None
+
+
+def test_a_text_without_a_first_word_has_no_verdict() -> None:
+    assert first_verdict("") is None
+    assert first_verdict("   ") is None
+    assert first_verdict("42 inches is the height.") is None
+    assert first_verdict("...") is None

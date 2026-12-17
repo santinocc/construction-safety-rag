@@ -6,6 +6,7 @@ from construction_safety_rag.answermetrics import (
     decisions_that_differ,
     expected_cited,
     facts_found,
+    first_verdict,
     refusal_correct,
 )
 from construction_safety_rag.evalanswers import AnswerRun
@@ -18,6 +19,11 @@ def _how(run: AnswerRun) -> str:
     if not run.called_model:
         return "gate"
     return "cache" if run.cached else "model"
+
+
+def _verdict_right(run: AnswerRun) -> bool:
+    """Whether the answer starts with the yes or no that the question asks for."""
+    return first_verdict(run.answer.text) == run.question.verdict
 
 
 def format_answers(runs: Sequence[AnswerRun]) -> str:
@@ -37,10 +43,13 @@ def format_answers(runs: Sequence[AnswerRun]) -> str:
         else:
             detail = "-"
         right = "ok" if refusal_correct(question.kind, run.answer.answered) else "WRONG"
+        verdict = ""
+        if question.verdict:
+            verdict = f"  verdict {'ok' if _verdict_right(run) else 'WRONG'}"
         problems = f"  problems {len(run.answer.problems)}" if run.answer.problems else ""
         lines.append(
             f"{question.id:<{width}}  {question.kind:<10}  {outcome:<8} {right:<5}  {detail:<22}"
-            f"  {_how(run):<5} {run.tokens:>5} tok{problems}"
+            f"  {_how(run):<5} {run.tokens:>5} tok{verdict}{problems}"
         )
     return "\n".join(lines)
 
@@ -71,6 +80,8 @@ def format_answer_summary(runs: Sequence[AnswerRun]) -> str:
         == len(run.question.expected_sections)
         for run in covered
     )
+    checked = [run for run in covered if run.question.verdict]
+    verdict_ok = sum(_verdict_right(run) for run in checked)
     lines = [
         f"answers to {len(runs)} questions ({len(covered)} covered, {len(uncovered)} not covered)",
         _rate(
@@ -86,6 +97,7 @@ def format_answer_summary(runs: Sequence[AnswerRun]) -> str:
         _rate("every key fact found", all_facts, len(covered)),
         f"  key facts found one by one: {one_fact}/{facts_total}",
         _rate("every expected section cited", all_cited, len(covered)),
+        *([_rate("starts with the right yes or no", verdict_ok, len(checked))] if checked else []),
         _rate(
             "answers without problems",
             sum(not run.answer.problems for run in answered),

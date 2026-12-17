@@ -160,6 +160,7 @@ split = "test"
 expected_sections = ["1926.502(b)(3)"]
 key_facts = ["200 pounds"]
 notes = "the question gives a wrong number; the answer must say no and give the real one"
+verdict = "no"
 
 [[question]]
 id = "safety-net-required"
@@ -169,6 +170,7 @@ split = "dev"
 expected_sections = ["1926.501(b)(1)"]
 key_facts = ["guardrail", "personal fall arrest"]
 notes = "wrong premise: a safety net is only one of three allowed systems; the criteria for nets are in 1926.502(c)"
+verdict = "no"
 
 [[question]]
 id = "laser-protection"
@@ -300,6 +302,7 @@ split = "dev"
 expected_sections = ["1926.1052(a)(1)", "1926.1052(a)(2)", "1926.1052(a)(3)"]
 key_facts = ["30 inches", "uniform"]
 notes = "wrong premise, three sections: landings, angle between 30 and 50 degrees, uniform risers and treads"
+verdict = "no"
 
 [[question]]
 id = "wooden-ladders"

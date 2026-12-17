@@ -11,7 +11,8 @@ from construction_safety_rag.models import Section
 KINDS = ("answerable", "ambiguous", "not_covered")
 COVERED = ("answerable", "ambiguous")  # the kinds that the text answers: they have sections
 SPLITS = ("dev", "test")
-_FIELDS = {"id", "text", "kind", "split", "expected_sections", "key_facts", "notes"}
+VERDICTS = ("yes", "no")  # what a yes/no question's answer must start with
+_FIELDS = {"id", "text", "kind", "split", "expected_sections", "key_facts", "notes", "verdict"}
 
 
 class EvalSetError(Exception):
@@ -27,6 +28,7 @@ class Question:
     expected_sections: tuple[str, ...] = ()
     key_facts: tuple[str, ...] = ()
     notes: str = ""
+    verdict: str = ""  # "yes" or "no" when the answer must start with it; "" when not checked
 
 
 def _strings(table: dict[str, object], name: str, label: str) -> tuple[str, ...]:
@@ -55,6 +57,9 @@ def _question(table: dict[str, object], number: int) -> Question:
     notes = table.get("notes", "")
     if not isinstance(notes, str):
         raise EvalSetError(f"question {label}: 'notes' must be text")
+    verdict = table.get("verdict", "")
+    if verdict != "" and verdict not in VERDICTS:
+        raise EvalSetError(f"question {label}: verdict must be one of {', '.join(VERDICTS)}")
     return Question(
         id=str(table["id"]),
         text=str(table["text"]).strip(),
@@ -63,6 +68,7 @@ def _question(table: dict[str, object], number: int) -> Question:
         expected_sections=_strings(table, "expected_sections", label),
         key_facts=_strings(table, "key_facts", label),
         notes=notes,
+        verdict=verdict,
     )
 
 
@@ -105,6 +111,7 @@ def check_questions(questions: Sequence[Question], known: Collection[str]) -> li
       expected_sections: one for each case" and the same for key_facts, when there is only one;
     - for a not_covered question with expected_sections or key_facts:
       "a not_covered question must not have expected_sections or key_facts";
+    - "a not_covered question has no verdict", if it has one;
     - "unknown section X" for each expected section that is not in `known`.
     No problems give [].
     """
@@ -136,6 +143,8 @@ def check_questions(questions: Sequence[Question], known: Collection[str]) -> li
                 f"{question.id}: a not_covered question must not have expected_sections "
                 "or key_facts"
             )
+        if question.kind == "not_covered" and question.verdict:
+            problems.append(f"{question.id}: a not_covered question has no verdict")
         for section in question.expected_sections:
             if section not in known:
                 problems.append(f"{question.id}: unknown section {section}")

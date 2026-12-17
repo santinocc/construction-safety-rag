@@ -7,6 +7,7 @@ from construction_safety_rag.agent import (
     ANSWER_NUDGE,
     BAD_TOOL_CALL,
     BAD_TOOL_CALL_PROBLEM,
+    LAST_STEP_HINT,
     MAX_STEPS,
     NO_ANSWER_CALL,
     STEP_LIMIT,
@@ -297,3 +298,33 @@ def test_a_call_that_could_not_be_read_uses_a_step() -> None:
     result = run_agent("How high?", chat, box(), max_steps=1)
 
     assert result.answer.problems == (STEP_LIMIT_PROBLEM,)
+
+
+# The last step
+
+
+def names(tools: Sequence[Mapping[str, Any]]) -> list[str]:
+    return [tool["function"]["name"] for tool in tools]
+
+
+def test_the_last_step_offers_only_the_answer_tool_and_says_so() -> None:
+    chat = FakeChat(calls(search()), calls(search()), calls(answer_call(citations=())))
+
+    result = run_agent("How high?", chat, box(), max_steps=3)
+
+    assert result.answer.answered
+    assert [names(tools) for tools in chat.tools] == [
+        ["search_rules", "open_section", "answer"],
+        ["search_rules", "open_section", "answer"],
+        ["answer"],
+    ]
+    assert chat.seen[-1][-1] == {"role": "user", "content": LAST_STEP_HINT}
+    assert all(LAST_STEP_HINT not in str(messages) for messages in chat.seen[:-1])
+
+
+def test_with_one_step_only_the_answer_tool_is_offered_at_once() -> None:
+    chat = FakeChat(calls(answer_call(citations=())))
+
+    run_agent("How high?", chat, box(), max_steps=1)
+
+    assert [names(tools) for tools in chat.tools] == [["answer"]]

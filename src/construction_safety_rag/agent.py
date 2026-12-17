@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from construction_safety_rag.agenttools import ANSWER_TOOL, TOOLS, ToolBox
+from construction_safety_rag.agenttools import ANSWER, ANSWER_TOOL, TOOLS, ToolBox
 from construction_safety_rag.answer import Answer, BadAnswer, parse_answer
 from construction_safety_rag.chunks import matches
 from construction_safety_rag.llm import BadToolCall, ChatLLM, ToolCall
@@ -39,6 +39,10 @@ the square brackets, and no other label.
 - You explain what the text says. You do not give legal or safety advice."""
 
 NO_ANSWER_CALL = "the model did not call the answer tool"
+LAST_STEP_HINT = (
+    "This is your last step: call the answer tool with what the excerpts show, or with "
+    "answered=false if they do not answer the question."
+)
 ANSWER_NUDGE = "Call the answer tool now with your answer. Do not reply with plain text."
 STEP_LIMIT = "The agent could not finish within its step limit."
 STEP_LIMIT_PROBLEM = "the agent reached the step limit without an answer"
@@ -109,8 +113,11 @@ def run_agent(
     failures = 0
     nudged = False
     for step in range(1, max_steps + 1):
+        last = step == max_steps
+        if last:
+            messages.append({"role": "user", "content": LAST_STEP_HINT})
         try:
-            reply = llm.chat(messages, TOOLS)
+            reply = llm.chat(messages, [ANSWER] if last else TOOLS)
         except BadToolCall:
             failures += 1
             if failures > BAD_CALL_RETRIES:

@@ -11,6 +11,9 @@ from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
 from construction_safety_rag.agent import MAX_STEPS, run_agent
+from construction_safety_rag.agentcases import check_cases, load_cases
+from construction_safety_rag.agenteval import DEFAULT_MEMORY, evaluate_agent
+from construction_safety_rag.agentreport import format_agent_summary, format_turns
 from construction_safety_rag.agenttools import ToolBox
 from construction_safety_rag.answer import (
     DEFAULT_LEVEL,
@@ -310,6 +313,70 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
     )
     agent.add_argument(
+        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
+    )
+    agent_eval = commands.add_parser(
+        "eval-agent",
+        help="run the agent cases and report how it behaved (uses the free tier of Groq)",
+    )
+    agent_eval.add_argument(
+        "--file", type=Path, default=Path("eval/agent_cases.toml"), help="the cases (TOML)"
+    )
+    agent_eval.add_argument(
+        "--split",
+        choices=SPLITS,
+        default="dev",
+        help="which cases: dev (default). test is read once, at the end: it needs --final",
+    )
+    agent_eval.add_argument(
+        "--final", action="store_true", help="confirm that it is time to read the test cases"
+    )
+    agent_eval.add_argument(
+        "--retrieval",
+        choices=RETRIEVAL_MODES,
+        default="rerank",
+        help="how the search tool finds the sections (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--model", help="the Groq model (default: GROQ_MODEL from the environment, or gpt-oss-120b)"
+    )
+    agent_eval.add_argument(
+        "--only", nargs="+", metavar="ID", help="run only the cases with these ids"
+    )
+    agent_eval.add_argument(
+        "--max-tokens",
+        type=int,
+        default=150_000,
+        help="the most tokens to spend: the run stops before passing it (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--pause",
+        type=float,
+        default=30.0,
+        help="seconds to wait after each call to the model (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--max-steps",
+        type=int,
+        default=MAX_STEPS,
+        help="most model calls for one question (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--memory",
+        type=int,
+        default=DEFAULT_MEMORY,
+        help="how many earlier turns are remembered; 0 for none (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--cache", type=Path, default=Path(".eval-cache"), help="where the replies are kept"
+    )
+    agent_eval.add_argument(
+        "--runs", type=Path, default=Path("eval/runs"), help="where the trace of the run is written"
+    )
+    agent_eval.add_argument(
+        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
+    )
+    agent_eval.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
     return parser
@@ -649,6 +716,87 @@ def run_ask(
     return 2 if answer.problems else 0
 
 
+def run_eval_agent(
+    file: Path,
+    split: str,
+    final: bool,
+    retrieval: str,
+    model: str | None,
+    only: Sequence[str] | None,
+    max_tokens: int,
+    pause: float,
+    max_steps: int,
+    memory: int,
+    cache: Path,
+    runs: Path,
+    date: str,
+    directory: Path,
+) -> int:
+    """Runs the agent cases of a split, prints a line for each turn and the summary."""
+    if split == "test" and not final:
+        print(
+            "error: the test cases are read once, at the end of the evaluation: "
+            "add --final when it is time",
+            file=sys.stderr,
+        )
+        return 1
+    if max_tokens < TOKENS_PER_CALL:
+        print(f"error: --max-tokens must be at least {TOKENS_PER_CALL}", file=sys.stderr)
+        return 1
+    try:
+        every_case = load_cases(file)
+        problems = check_cases(every_case, known_sections(load_sections(directory, date)))
+        for problem in problems:
+            print(f"problem: {problem}", file=sys.stderr)
+        if problems:
+            return 1
+        cases = [case for case in every_case if case.split == split]
+        if only:
+            unknown = [name for name in only if name not in {case.id for case in cases}]
+            if unknown:
+                raise EvalSetError(f"no {split} case with the id {', '.join(unknown)}")
+            cases = [case for case in cases if case.id in only]
+        groq = make_groq(model)
+        index, retrieve = prepare_retrieval(retrieval, date, directory)
+    except (EvalSetError, LLMError, db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    chat = CachedChat(groq, cache, groq.model, pause=pause)
+    name = groq.model.replace("/", "-")
+    trace_path = runs / f"{time.strftime('%Y%m%d-%H%M%S')}-agent-{split}-{retrieval}-{name}.jsonl"
+    turns = sum(len(case.turns) for case in cases)
+    print(
+        f"running {len(cases)} {split} cases ({turns} turns) of {groq.model} "
+        f"({retrieval} retrieval); at most {max_tokens} tokens, {pause:.0f} s between calls\n"
+    )
+    evaluation = evaluate_agent(
+        cases,
+        chat,
+        index,
+        retrieve,
+        retrieval=retrieval,
+        max_tokens=max_tokens,
+        trace=TraceWriter(trace_path),
+        max_steps=max_steps,
+        memory=memory,
+    )
+    print(format_turns(evaluation.runs))
+    print()
+    print(format_agent_summary(evaluation.runs))
+    print(f"\ntrace: {trace_path}")
+    if evaluation.error:
+        print(f"error: the model stopped the run: {evaluation.error}", file=sys.stderr)
+        return 1
+    if evaluation.stopped_early:
+        print(
+            f"stopped before the token budget was passed, after {len(evaluation.runs)} of "
+            f"{turns} turns: run it again to continue from the cache",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 def show_answer(answer: Answer) -> None:
     """Prints an answer the way `ask` does: the text, the sources, the notice and the warnings."""
     print(answer.text)
@@ -761,6 +909,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.memory,
             args.verbose,
             args.cache,
+            args.date,
+            args.directory,
+        )
+    if args.command == "eval-agent":
+        return run_eval_agent(
+            args.file,
+            args.split,
+            args.final,
+            args.retrieval,
+            args.model,
+            args.only,
+            args.max_tokens,
+            args.pause,
+            args.max_steps,
+            args.memory,
+            args.cache,
+            args.runs,
             args.date,
             args.directory,
         )

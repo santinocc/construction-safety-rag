@@ -337,3 +337,26 @@ text = "Is it OK not to have fire extinguishers at the jobsite?"
 kind = "not_covered"
 split = "test"
 notes = "fire appears in the text only as fire-retardant finishes for wood platforms"
+
+[[question]]
+id = "ladders-tied-together"
+text = "Can ladders be tied together to make a longer section?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1053(b)(7)"]
+key_facts = ["specifically designed"]
+notes = "one short rule with a condition: not allowed unless the ladders are designed for it (the answer depends on the manufacturer, which the text does not name)"
+
+[[question]]
+id = "safety-net-new-or-used"
+text = "Can a safety net used as fall protection be an old one, or must it be new?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: 1926.502(c) says defective nets shall not be used, with weekly inspection and a drop test, but nothing about age or new versus used"
+
+[[question]]
+id = "stairway-extinguisher-side"
+text = "On which side of a stairway should a fire extinguisher be placed?"
+kind = "not_covered"
+split = "test"
+notes = "stairway text is loaded (1926.1052) but fire extinguishers are in another subpart"

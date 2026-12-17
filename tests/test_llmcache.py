@@ -1,12 +1,12 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from construction_safety_rag.llm import LLMError
-from construction_safety_rag.llmcache import CachedLLM, cache_key
+from construction_safety_rag.llm import ChatReply, LLMError, ToolCall
+from construction_safety_rag.llmcache import CachedChat, CachedLLM, cache_key, chat_key
 
 SCHEMA: dict[str, Any] = {"type": "object"}
 
@@ -141,3 +141,82 @@ def test_no_temporary_file_is_left_behind(tmp_path: Path) -> None:
     CachedLLM(Counting(), tmp_path, "m").complete("sys", "user", SCHEMA)
 
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+# CachedChat
+
+MESSAGES = [{"role": "user", "content": "hi"}]
+TOOLS = [{"type": "function", "function": {"name": "search_rules"}}]
+
+
+class Chatting:
+    """A chat model that sends a tool call the first time and text after that."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.last_tokens = 0
+
+    def chat(
+        self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
+    ) -> ChatReply:
+        self.calls += 1
+        self.last_tokens = 50
+        if self.calls == 1:
+            return ChatReply("", (ToolCall("c1", "search_rules", '{"query": "x"}'),))
+        return ChatReply(f"text {self.calls}")
+
+
+def test_a_chat_reply_with_tool_calls_comes_back_from_the_cache_as_it_was(tmp_path: Path) -> None:
+    inner = Chatting()
+    chat = CachedChat(inner, tmp_path, "m")
+
+    first = chat.chat(MESSAGES, TOOLS)
+    second = chat.chat(MESSAGES, TOOLS)
+
+    assert first == second == ChatReply("", (ToolCall("c1", "search_rules", '{"query": "x"}'),))
+    assert inner.calls == 1
+    assert (chat.calls, chat.hits, chat.last_hit, chat.last_tokens) == (2, 1, True, 0)
+
+
+def test_the_first_chat_call_reports_the_tokens_it_used(tmp_path: Path) -> None:
+    chat = CachedChat(Chatting(), tmp_path, "m")
+
+    chat.chat(MESSAGES, TOOLS)
+
+    assert (chat.last_hit, chat.last_tokens) == (False, 50)
+
+
+def test_another_conversation_tools_or_model_is_another_reply() -> None:
+    base = chat_key("m", MESSAGES, TOOLS)
+
+    assert chat_key("m", MESSAGES + [{"role": "user", "content": "more"}], TOOLS) != base
+    assert chat_key("m", MESSAGES, []) != base
+    assert chat_key("other", MESSAGES, TOOLS) != base
+    assert chat_key("m", MESSAGES, TOOLS) == base
+
+
+def test_a_chat_error_is_not_cached(tmp_path: Path) -> None:
+    class Broken:
+        def chat(
+            self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
+        ) -> ChatReply:
+            raise LLMError("limit")
+
+    chat = CachedChat(Broken(), tmp_path, "m")
+
+    with pytest.raises(LLMError):
+        chat.chat(MESSAGES, TOOLS)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_damaged_chat_file_is_asked_again(tmp_path: Path) -> None:
+    inner = Chatting()
+    chat = CachedChat(inner, tmp_path, "m")
+    chat.chat(MESSAGES, TOOLS)
+    (saved,) = tmp_path.iterdir()
+    saved.write_text("{not json", encoding="utf-8")
+
+    chat.chat(MESSAGES, TOOLS)
+
+    assert inner.calls == 2

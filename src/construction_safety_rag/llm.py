@@ -22,6 +22,7 @@ DEFAULT_MODEL = "openai/gpt-oss-120b"
 MAX_COMPLETION_TOKENS = 1500
 # What Groq says (with a 400) when the arguments of a tool call are not valid JSON.
 BAD_TOOL_CALL_TEXT = "Failed to parse tool call arguments"
+FAILED_GENERATION_CHARS = 300  # how much of what the model wrote goes in the error
 MAX_RETRIES = 3  # how many times a "too many requests" answer is retried
 MAX_WAIT = 60.0  # the longest we wait for a retry, in seconds; longer waits become an error
 DEFAULT_WAIT = 5.0  # used when Groq does not say how long to wait
@@ -112,6 +113,19 @@ def _error_message(response: httpx.Response) -> str:
     except (ValueError, KeyError, TypeError):
         return "no details"
     return str(message)[:300]
+
+
+def _failed_generation(response: httpx.Response) -> str:
+    """What the model wrote when Groq could not read its tool call (the start of it), or "".
+
+    Groq sends it in the error as "failed_generation". It is the model's own text, so it shows
+    why the arguments were not valid JSON.
+    """
+    try:
+        text = response.json()["error"]["failed_generation"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return str(text)[:FAILED_GENERATION_CHARS]
 
 
 class GroqClient:
@@ -208,7 +222,9 @@ class GroqClient:
         if response.status_code >= 400:
             message = _error_message(response)
             if response.status_code == 400 and BAD_TOOL_CALL_TEXT in message:
-                raise BadToolCall(f"Groq could not read the model's tool call: {message}")
+                written = _failed_generation(response)
+                detail = f"; the model wrote: {written}" if written else ""
+                raise BadToolCall(f"Groq could not read the model's tool call: {message}{detail}")
             raise LLMError(f"Groq answered {response.status_code}: {message}")
         return response
 

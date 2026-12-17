@@ -1,0 +1,120 @@
+"""The agent: a model that searches the rules with tools, then answers, in a loop with limits.
+
+Each turn of the loop asks the model for its next message. If the message calls tools, we run them
+and put their results in the conversation; if it calls `answer`, that is the end. The loop stops
+at `max_steps` model calls, so a model that keeps searching cannot run up the free allowance.
+The guardrails are in code: a citation must be a section that the tools really showed.
+"""
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any
+
+from construction_safety_rag.agenttools import ANSWER_TOOL, TOOLS, ToolBox
+from construction_safety_rag.answer import Answer, BadAnswer, parse_answer
+from construction_safety_rag.chunks import matches
+from construction_safety_rag.llm import ChatLLM, ToolCall
+
+MAX_STEPS = 4  # model calls for one question: a search or two, and the answer
+
+AGENT_PROMPT = """\
+You answer questions about US construction safety rules (OSHA 29 CFR Part 1926: subparts L \
+scaffolds, M fall protection, P excavations, X stairways and ladders) with tools.
+
+How to work:
+- Call search_rules with the words the rule is likely to use. Call open_section to read a whole \
+section. Search again with other words if the excerpts do not answer the question.
+- Finish by calling answer, once, always: with answered=true and the answer, or answered=false \
+when the excerpts do not answer the question.
+
+Rules:
+- Use only what the tools showed you. Never answer from memory.
+- Answer only the question that was asked. If the excerpts answer a related question (another \
+case, another kind of thing, another number) but not this one, answer with answered=false and \
+say what is missing.
+- Put in citations the label of every excerpt your answer uses, copied exactly as written between \
+the square brackets, and no other label.
+- Answer in plain English, in a few sentences, with the numbers of the rule.
+- You explain what the text says. You do not give legal or safety advice."""
+
+NO_ANSWER_CALL = "the model did not call the answer tool"
+STEP_LIMIT = "The agent could not finish within its step limit."
+STEP_LIMIT_PROBLEM = "the agent reached the step limit without an answer"
+
+
+@dataclass(frozen=True)
+class AgentResult:
+    """What the agent did: the answer, how many model calls it used and the tools it called."""
+
+    answer: Answer
+    steps: int
+    tools: tuple[str, ...]
+
+
+def check_tool_citations(citations: Sequence[str], seen: Collection[str]) -> list[str]:
+    """The citations that none of the sections the tools showed answers for, in order.
+
+    A shown section answers for a citation when it is the citation or one of its parts, as in
+    `check_citations`.
+    """
+    return [c for c in citations if not any(matches(c, path) for path in seen)]
+
+
+def read_answer_call(call: ToolCall, seen: Collection[str]) -> Answer | str:
+    """The final answer in a call to `answer`, with its problems; or an "error:" text.
+
+    The error text goes back to the model, which may call `answer` again, when the arguments are
+    not the JSON that was asked for. `problems` lists an answer without citations and the
+    citations that the tools never showed.
+    """
+    try:
+        answer = parse_answer(call.arguments)
+    except BadAnswer as error:
+        return f"error: {error}; call answer again with answered, answer and citations"
+    problems = []
+    if answer.answered and not answer.citations:
+        problems.append("the answer has no citations")
+    unknown = check_tool_citations(answer.citations, seen)
+    if unknown:
+        problems.append("it cites sections that the tools did not show: " + ", ".join(unknown))
+    return replace(answer, problems=tuple(problems))
+
+
+def run_agent(
+    question: str,
+    llm: ChatLLM,
+    toolbox: ToolBox,
+    history: Sequence[Mapping[str, Any]] = (),
+    max_steps: int = MAX_STEPS,
+) -> AgentResult:
+    """Answers a question by letting the model call tools, for at most `max_steps` model calls.
+
+    `history` are earlier messages of the conversation, put before the question. Each tool call
+    is answered with a "tool" message that has the call's id. A reply with text and no tool calls
+    is not an answer: it ends the run as not answered, with the problem NO_ANSWER_CALL. When the
+    steps run out the result is not answered, with the problem STEP_LIMIT_PROBLEM. The tools called
+    are listed in order, `answer` included.
+    """
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": AGENT_PROMPT},
+        *(dict(message) for message in history),
+        {"role": "user", "content": question},
+    ]
+    used: list[str] = []
+    for step in range(1, max_steps + 1):
+        reply = llm.chat(messages, TOOLS)
+        messages.append(reply.as_message())
+        if not reply.tool_calls:
+            answer = Answer(False, reply.content, (), (NO_ANSWER_CALL,))
+            return AgentResult(answer, step, tuple(used))
+        for call in reply.tool_calls:
+            used.append(call.name)
+            if call.name == ANSWER_TOOL:
+                result = read_answer_call(call, toolbox.seen)
+            else:
+                result = toolbox.run(call)
+            if isinstance(result, Answer):
+                return AgentResult(result, step, tuple(used))
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+    answer = Answer(False, STEP_LIMIT, (), (STEP_LIMIT_PROBLEM,))
+    return AgentResult(answer, max_steps, tuple(used))

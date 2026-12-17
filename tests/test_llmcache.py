@@ -220,3 +220,13 @@ def test_a_damaged_chat_file_is_asked_again(tmp_path: Path) -> None:
     chat.chat(MESSAGES, TOOLS)
 
     assert inner.calls == 2
+
+
+def test_a_chat_adds_up_the_tokens_of_the_calls_that_reached_the_model(tmp_path: Path) -> None:
+    chat = CachedChat(Chatting(), tmp_path, "m")
+
+    chat.chat(MESSAGES, TOOLS)
+    chat.chat(MESSAGES, TOOLS)  # from the cache
+    chat.chat([{"role": "user", "content": "other"}], TOOLS)
+
+    assert chat.tokens == 100

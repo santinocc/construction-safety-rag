@@ -7,7 +7,8 @@ and a run that changes nothing costs nothing.
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -102,17 +103,28 @@ class CachedChat:
     """A ChatLLM that answers from the cache when it can and asks `inner` when it cannot.
 
     The same rules as `CachedLLM`: a reply is saved only after the model gave it, and an error
-    is never cached.
+    is never cached. After each call that really reached the model it waits `pause` seconds, to
+    stay under the free limit of requests per minute. `tokens` adds up what those calls used.
     """
 
-    def __init__(self, inner: ChatLLM, directory: Path, model: str) -> None:
+    def __init__(
+        self,
+        inner: ChatLLM,
+        directory: Path,
+        model: str,
+        pause: float = 0.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.inner = inner
         self.directory = directory
         self.model = model
+        self.pause = pause
+        self.sleep = sleep
         self.calls = 0
         self.hits = 0
         self.last_hit = False
         self.last_tokens = 0
+        self.tokens = 0
 
     def chat(
         self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
@@ -128,10 +140,13 @@ class CachedChat:
         reply = self.inner.chat(messages, tools)
         self.last_hit = False
         self.last_tokens = int(getattr(self.inner, "last_tokens", 0))
+        self.tokens += self.last_tokens
         calls = [{"id": c.id, "name": c.name, "arguments": c.arguments} for c in reply.tool_calls]
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
         saved_text = json.dumps({"content": reply.content, "tool_calls": calls}, ensure_ascii=False)
         temporary.write_text(saved_text, encoding="utf-8")
         temporary.replace(path)
+        if self.pause:
+            self.sleep(self.pause)
         return reply

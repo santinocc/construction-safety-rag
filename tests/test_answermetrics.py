@@ -175,3 +175,8 @@ def test_a_text_without_a_first_word_has_no_verdict() -> None:
     assert first_verdict("   ") is None
     assert first_verdict("42 inches is the height.") is None
     assert first_verdict("...") is None
+
+
+def test_a_number_before_the_verdict_word_means_the_answer_does_not_start_with_it() -> None:
+    assert first_verdict("6 feet at an edge. No, not for a scaffold.") is None
+    assert first_verdict("200 yes") is None

@@ -292,9 +292,9 @@ def test_the_level_changes_how_the_model_is_asked_to_write(
     llm = FakeLLM(reply(citations=["1926.502(b)(1)"]))
     use(monkeypatch, llm)
 
-    cli.main(["ask", "--retrieval", "bm25", "--level", "expert", QUESTION])
+    cli.main(["ask", "--retrieval", "bm25", "--level", "plain", QUESTION])
 
-    assert LEVELS["expert"] in llm.systems[0]
+    assert LEVELS["plain"] in llm.systems[0]
 
 
 def test_the_default_level_is_standard(monkeypatch: pytest.MonkeyPatch) -> None:

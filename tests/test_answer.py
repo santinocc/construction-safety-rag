@@ -472,7 +472,7 @@ def test_only_the_style_changes_between_levels() -> None:
 
 
 def test_an_unknown_level_is_an_error_that_names_the_levels() -> None:
-    with pytest.raises(ValueError, match=r"loud.*plain, standard, expert"):
+    with pytest.raises(ValueError, match=r"loud.*plain, standard"):
         system_prompt("loud")
 
 
@@ -496,9 +496,8 @@ def test_an_unknown_level_is_refused_before_the_model_is_called() -> None:
 
 def test_a_level_that_is_not_standard_starts_by_asking_whether_the_excerpts_answer() -> None:
     assert LEVELS["standard"] in SYSTEM_PROMPT
-    for level in ("plain", "expert"):
-        assert LEVELS[level].startswith("If the excerpts answer the question")
-        assert LEVELS[level].endswith("follow the rules above.")
+    assert LEVELS["plain"].startswith("If the excerpts answer the question")
+    assert LEVELS["plain"].endswith("follow the rules above.")
 
 
 def test_the_plain_level_keeps_the_numbers_and_their_conditions() -> None:

@@ -182,8 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--level",
         choices=tuple(LEVELS),
         default=DEFAULT_LEVEL,
-        help="how the answer is written: plain for a worker, expert for a safety manager "
-        "(default: %(default)s)",
+        help="how the answer is written: plain (simpler words) or standard (default: %(default)s)",
     )
     answers.add_argument(
         "--model", help="the Groq model (default: GROQ_MODEL from the environment, or gpt-oss-120b)"
@@ -265,8 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--level",
         choices=tuple(LEVELS),
         default=DEFAULT_LEVEL,
-        help="how the answer is written: plain for a worker, expert for a safety manager "
-        "(default: %(default)s)",
+        help="how the answer is written: plain (simpler words) or standard (default: %(default)s)",
     )
     ask.add_argument(
         "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"

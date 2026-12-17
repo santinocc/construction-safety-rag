@@ -293,7 +293,7 @@ def test_the_levels_do_not_share_cached_answers(
     monkeypatch.setattr(cli, "make_groq", lambda model: fake)
 
     cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
-    cli.main(command(tmp_path, questions, "--level", "expert", "--limit", "1"))
+    cli.main(command(tmp_path, questions, "--level", "standard", "--limit", "1"))
     cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
 
     assert fake.asked == 2  # the third run is the first one again, from the cache
@@ -307,11 +307,13 @@ def test_the_report_can_compare_the_decisions_with_another_run(
 ) -> None:
     monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
     cli.main(command(tmp_path, questions, "--level", "plain"))
-    cli.main(command(tmp_path, questions, "--level", "expert"))
+    cli.main(command(tmp_path, questions, "--level", "standard"))
     capsys.readouterr()
-    plain, expert = sorted((tmp_path / "runs").glob("*.jsonl"), key=lambda path: path.name)
+    plain, standard = sorted((tmp_path / "runs").glob("*.jsonl"), key=lambda path: path.name)
 
-    code = cli.main(["eval-report", str(expert), "--file", str(questions), "--against", str(plain)])
+    code = cli.main(
+        ["eval-report", str(standard), "--file", str(questions), "--against", str(plain)]
+    )
 
     out = capsys.readouterr().out
     assert code == 0

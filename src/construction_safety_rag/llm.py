@@ -20,6 +20,8 @@ API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 # The limit counts the model's reasoning tokens as well as the answer's.
 MAX_COMPLETION_TOKENS = 1500
+# What Groq says (with a 400) when the arguments of a tool call are not valid JSON.
+BAD_TOOL_CALL_TEXT = "Failed to parse tool call arguments"
 MAX_RETRIES = 3  # how many times a "too many requests" answer is retried
 MAX_WAIT = 60.0  # the longest we wait for a retry, in seconds; longer waits become an error
 DEFAULT_WAIT = 5.0  # used when Groq does not say how long to wait
@@ -27,6 +29,13 @@ DEFAULT_WAIT = 5.0  # used when Groq does not say how long to wait
 
 class LLMError(Exception):
     """Something went wrong talking to the model. The message is safe to show to the user."""
+
+
+class BadToolCall(LLMError):
+    """The model wrote a tool call that Groq could not read (its arguments were not valid JSON).
+
+    It is a mistake of the model, and another try may work, so the agent handles it.
+    """
 
 
 class LLM(Protocol):
@@ -197,7 +206,10 @@ class GroqClient:
         if response.status_code == 401:
             raise LLMError("Groq refused the key (401): it may be wrong or expired")
         if response.status_code >= 400:
-            raise LLMError(f"Groq answered {response.status_code}: {_error_message(response)}")
+            message = _error_message(response)
+            if response.status_code == 400 and BAD_TOOL_CALL_TEXT in message:
+                raise BadToolCall(f"Groq could not read the model's tool call: {message}")
+            raise LLMError(f"Groq answered {response.status_code}: {message}")
         return response
 
 

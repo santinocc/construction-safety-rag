@@ -4,6 +4,8 @@ from typing import Any
 
 from construction_safety_rag.agent import (
     AGENT_PROMPT,
+    BAD_TOOL_CALL,
+    BAD_TOOL_CALL_PROBLEM,
     MAX_STEPS,
     NO_ANSWER_CALL,
     STEP_LIMIT,
@@ -16,7 +18,7 @@ from construction_safety_rag.agent import (
 from construction_safety_rag.agenttools import TOOLS, ToolBox
 from construction_safety_rag.answer import Answer
 from construction_safety_rag.bm25 import Index
-from construction_safety_rag.llm import ChatReply, ToolCall
+from construction_safety_rag.llm import BadToolCall, ChatReply, ToolCall
 from construction_safety_rag.models import Chunk
 
 
@@ -33,7 +35,7 @@ CHUNKS = [
 class FakeChat:
     """Sends the scripted replies one by one and remembers the conversation of every call."""
 
-    def __init__(self, *replies: ChatReply) -> None:
+    def __init__(self, *replies: ChatReply | Exception) -> None:
         self.replies = list(replies)
         self.seen: list[list[dict[str, Any]]] = []
         self.tools: list[Sequence[Mapping[str, Any]]] = []
@@ -43,7 +45,10 @@ class FakeChat:
     ) -> ChatReply:
         self.seen.append([dict(message) for message in messages])
         self.tools.append(tools)
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
 
 def calls(*items: ToolCall) -> ChatReply:
@@ -230,3 +235,43 @@ def test_the_default_limit_is_a_small_number_of_model_calls() -> None:
     result = run_agent("x", llm, box())
 
     assert result.steps == MAX_STEPS == len(llm.seen)
+
+
+# A tool call that Groq cannot read
+
+
+def test_a_tool_call_that_could_not_be_read_is_tried_again() -> None:
+    chat = FakeChat(BadToolCall("bad json"), calls(answer_call(citations=())))
+
+    result = run_agent("How high?", chat, box())
+
+    assert result.answer.answered
+    assert result.steps == 2
+    assert chat.seen[0] == chat.seen[1]
+
+
+def test_a_second_tool_call_that_could_not_be_read_ends_the_run_without_an_answer() -> None:
+    chat = FakeChat(BadToolCall("bad json"), BadToolCall("bad json"))
+
+    result = run_agent("How high?", chat, box())
+
+    assert result.answer == Answer(False, BAD_TOOL_CALL, (), (BAD_TOOL_CALL_PROBLEM,))
+    assert result.steps == 2
+    assert result.tools == ()
+
+
+def test_the_failures_of_a_turn_add_up_even_when_a_good_call_comes_between() -> None:
+    chat = FakeChat(BadToolCall("bad json"), calls(search()), BadToolCall("bad json"))
+
+    result = run_agent("How high?", chat, box())
+
+    assert result.answer.problems == (BAD_TOOL_CALL_PROBLEM,)
+    assert result.tools == ("search_rules",)
+
+
+def test_a_call_that_could_not_be_read_uses_a_step() -> None:
+    chat = FakeChat(BadToolCall("bad json"), calls(answer_call(citations=())))
+
+    result = run_agent("How high?", chat, box(), max_steps=1)
+
+    assert result.answer.problems == (STEP_LIMIT_PROBLEM,)

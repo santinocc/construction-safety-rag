@@ -13,7 +13,7 @@ from typing import Any
 from construction_safety_rag.agenttools import ANSWER_TOOL, TOOLS, ToolBox
 from construction_safety_rag.answer import Answer, BadAnswer, parse_answer
 from construction_safety_rag.chunks import matches
-from construction_safety_rag.llm import ChatLLM, ToolCall
+from construction_safety_rag.llm import BadToolCall, ChatLLM, ToolCall
 
 MAX_STEPS = 4  # model calls for one question: a search or two, and the answer
 
@@ -40,6 +40,9 @@ the square brackets, and no other label.
 NO_ANSWER_CALL = "the model did not call the answer tool"
 STEP_LIMIT = "The agent could not finish within its step limit."
 STEP_LIMIT_PROBLEM = "the agent reached the step limit without an answer"
+BAD_TOOL_CALL = "The agent could not finish: the model wrote a tool call that could not be read."
+BAD_TOOL_CALL_PROBLEM = "the model's tool call could not be read, twice"
+BAD_CALL_RETRIES = 1  # a call that could not be read is tried again this many times
 
 
 @dataclass(frozen=True)
@@ -101,8 +104,16 @@ def run_agent(
         {"role": "user", "content": question},
     ]
     used: list[str] = []
+    failures = 0
     for step in range(1, max_steps + 1):
-        reply = llm.chat(messages, TOOLS)
+        try:
+            reply = llm.chat(messages, TOOLS)
+        except BadToolCall:
+            failures += 1
+            if failures > BAD_CALL_RETRIES:
+                answer = Answer(False, BAD_TOOL_CALL, (), (BAD_TOOL_CALL_PROBLEM,))
+                return AgentResult(answer, step, tuple(used))
+            continue
         messages.append(reply.as_message())
         if not reply.tool_calls:
             answer = Answer(False, reply.content, (), (NO_ANSWER_CALL,))

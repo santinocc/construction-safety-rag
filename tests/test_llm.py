@@ -10,6 +10,7 @@ from construction_safety_rag.llm import (
     DEFAULT_MODEL,
     MAX_RETRIES,
     MAX_WAIT,
+    BadToolCall,
     ChatReply,
     GroqClient,
     LLMError,
@@ -187,6 +188,30 @@ def test_another_error_shows_the_status_and_the_message() -> None:
 
     with pytest.raises(LLMError, match="400.*model does not exist"):
         client.complete("s", "u", SCHEMA)
+
+
+def test_a_tool_call_that_groq_cannot_read_is_its_own_error() -> None:
+    bad = httpx.Response(
+        400, json={"error": {"message": "Failed to parse tool call arguments as JSON"}}
+    )
+    client, _ = client_for([bad])
+
+    with pytest.raises(BadToolCall, match="could not read the model's tool call"):
+        client.chat([{"role": "user", "content": "u"}], [])
+
+
+def test_a_bad_tool_call_is_still_an_llm_error() -> None:
+    assert issubclass(BadToolCall, LLMError)
+
+
+def test_another_400_is_not_a_bad_tool_call() -> None:
+    bad = httpx.Response(400, json={"error": {"message": "model does not exist"}})
+    client, _ = client_for([bad])
+
+    with pytest.raises(LLMError) as raised:
+        client.chat([{"role": "user", "content": "u"}], [])
+
+    assert not isinstance(raised.value, BadToolCall)
 
 
 def test_an_error_without_details_still_has_a_message() -> None:

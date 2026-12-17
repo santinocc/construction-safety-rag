@@ -343,16 +343,18 @@ id = "ladders-tied-together"
 text = "Can ladders be tied together to make a longer section?"
 kind = "answerable"
 split = "dev"
-expected_sections = ["1926.1053(b)(7)"]
+expected_sections = ["1926.1053(a)(7)"]
 key_facts = ["specifically designed"]
 notes = "one short rule with a condition: not allowed unless the ladders are designed for it (the answer depends on the manufacturer, which the text does not name)"
 
 [[question]]
 id = "safety-net-new-or-used"
 text = "Can a safety net used as fall protection be an old one, or must it be new?"
-kind = "not_covered"
+kind = "answerable"
 split = "dev"
-notes = "near miss: 1926.502(c) says defective nets shall not be used, with weekly inspection and a drop test, but nothing about age or new versus used"
+expected_sections = ["1926.502(c)(5)"]
+key_facts = ["defective"]
+notes = "wrong premise: nothing requires a new net, but defective nets shall not be used (weekly inspection). First labelled not_covered by mistake; the model's answer showed the text answers it"
 
 [[question]]
 id = "stairway-extinguisher-side"
@@ -360,3 +362,17 @@ text = "On which side of a stairway should a fire extinguisher be placed?"
 kind = "not_covered"
 split = "test"
 notes = "stairway text is loaded (1926.1052) but fire extinguishers are in another subpart"
+
+[[question]]
+id = "shoring-open-days"
+text = "How many days can a trench with shoring stay open before it must be backfilled?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: subpart P has no limit on how long shoring may stay open; the only times are 24 hours (short-term slopes in appendix A, and utility locators)"
+
+[[question]]
+id = "shield-max-depth"
+text = "What is the maximum trench depth a trench box (shield) may be used in?"
+kind = "not_covered"
+split = "test"
+notes = "near miss: appendices C and D give 20 feet for timber and aluminum hydraulic shoring, but shields follow manufacturer data or an engineer design (1926.652(c)(2)-(4)) with no depth limit"

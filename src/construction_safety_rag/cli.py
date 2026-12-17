@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from construction_safety_rag import __version__, db, ecfr
@@ -18,7 +18,11 @@ from construction_safety_rag.answer import (
     Retriever,
     answer_question,
 )
-from construction_safety_rag.answerreport import format_answer_summary, format_answers
+from construction_safety_rag.answerreport import (
+    format_answer_summary,
+    format_answers,
+    format_comparison,
+)
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
@@ -30,7 +34,12 @@ from construction_safety_rag.embeddings import (
     embedder_from_env,
     spec_from_env,
 )
-from construction_safety_rag.evalanswers import TOKENS_PER_CALL, evaluate_answers, run_from_record
+from construction_safety_rag.evalanswers import (
+    TOKENS_PER_CALL,
+    AnswerRun,
+    evaluate_answers,
+    run_from_record,
+)
 from construction_safety_rag.evalretrieval import (
     DEPTH,
     MODES,
@@ -44,6 +53,7 @@ from construction_safety_rag.evalretrieval import (
 from construction_safety_rag.evalset import (
     SPLITS,
     EvalSetError,
+    Question,
     check_questions,
     known_sections,
     load_questions,
@@ -211,6 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("trace", type=Path, help="the .jsonl file a run of eval-answers wrote")
     report.add_argument(
         "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+    )
+    report.add_argument(
+        "--against",
+        type=Path,
+        help="another trace: also say on how many questions both runs made the same decision "
+        "(answered or refused)",
     )
 
     compare = commands.add_parser(
@@ -437,21 +453,26 @@ def run_eval_answers(
     return 0
 
 
-def run_eval_report(trace: Path, file: Path) -> int:
+def read_trace(trace: Path, questions: Mapping[str, Question]) -> list[AnswerRun]:
+    """The runs written in a trace, rebuilt with the current questions."""
+    lines = trace.read_text(encoding="utf-8").splitlines()
+    return [run_from_record(json.loads(line), questions) for line in lines if line.strip()]
+
+
+def run_eval_report(trace: Path, file: Path, against: Path | None = None) -> int:
     try:
         questions = {question.id: question for question in load_questions(file)}
-        records = [
-            json.loads(line)
-            for line in trace.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        runs = [run_from_record(record, questions) for record in records]
+        runs = read_trace(trace, questions)
+        reference = read_trace(against, questions) if against else None
     except (EvalSetError, OSError, ValueError, KeyError) as error:
         print(f"error: cannot report on {trace}: {error!r}", file=sys.stderr)
         return 1
     print(format_answers(runs))
     print()
     print(format_answer_summary(runs))
+    if against and reference is not None:
+        print()
+        print(format_comparison(runs, reference, against.name))
     return 0
 
 
@@ -619,7 +640,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.level,
         )
     if args.command == "eval-report":
-        return run_eval_report(args.trace, args.file)
+        return run_eval_report(args.trace, args.file, args.against)
     if args.command == "compare-index":
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":

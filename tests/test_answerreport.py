@@ -1,5 +1,9 @@
 from construction_safety_rag.answer import Answer
-from construction_safety_rag.answerreport import format_answer_summary, format_answers
+from construction_safety_rag.answerreport import (
+    format_answer_summary,
+    format_answers,
+    format_comparison,
+)
 from construction_safety_rag.evalanswers import AnswerRun
 from construction_safety_rag.evalset import Question
 
@@ -74,3 +78,23 @@ def test_a_kind_with_no_questions_is_not_given_an_interval() -> None:
 def test_an_empty_run_does_not_fail() -> None:
     assert format_answers([]) == ""
     assert "answers to 0 questions" in format_answer_summary([])
+
+
+def test_the_comparison_counts_the_questions_with_the_same_decision() -> None:
+    refused_good = run("good", "answerable", False, "no")
+
+    line = format_comparison([refused_good, HALF, CORRECT], [GOOD, HALF, CORRECT], "standard.jsonl")
+
+    assert line == "same decision as standard.jsonl: 2/3; different: good"
+
+
+def test_a_comparison_without_differences_lists_nothing() -> None:
+    line = format_comparison([GOOD, REFUSED], [GOOD, REFUSED], "x")
+
+    assert line == "same decision as x: 2/2"
+
+
+def test_the_comparison_only_counts_the_questions_both_runs_asked() -> None:
+    line = format_comparison([GOOD, REFUSED], [GOOD], "x")
+
+    assert line == "same decision as x: 1/1"

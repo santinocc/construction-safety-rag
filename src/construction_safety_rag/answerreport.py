@@ -2,7 +2,12 @@
 
 from collections.abc import Sequence
 
-from construction_safety_rag.answermetrics import expected_cited, facts_found, refusal_correct
+from construction_safety_rag.answermetrics import (
+    decisions_that_differ,
+    expected_cited,
+    facts_found,
+    refusal_correct,
+)
 from construction_safety_rag.evalanswers import AnswerRun
 from construction_safety_rag.evalretrieval import format_count
 from construction_safety_rag.evalset import COVERED
@@ -94,3 +99,19 @@ def format_answer_summary(runs: Sequence[AnswerRun]) -> str:
         f"{sum(run.tokens for run in runs)} tokens, {sum(run.seconds for run in runs):.0f} s"
     )
     return "\n".join(lines)
+
+
+def format_comparison(runs: Sequence[AnswerRun], reference: Sequence[AnswerRun], name: str) -> str:
+    """How many questions got the same decision (answered or refused) as in a reference run.
+
+    A style that only changes how an answer is written must not change what is answered, so the
+    questions that differ are listed. Only the questions both runs asked are compared.
+    """
+    answered = {run.question.id: run.answer.answered for run in runs}
+    before = {run.question.id: run.answer.answered for run in reference}
+    shared = sum(1 for question_id in answered if question_id in before)
+    differ = decisions_that_differ(answered, before)
+    line = f"same decision as {name}: {shared - len(differ)}/{shared}"
+    if differ:
+        line += "; different: " + ", ".join(differ)
+    return line

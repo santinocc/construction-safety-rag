@@ -1,6 +1,11 @@
 import pytest
 
-from construction_safety_rag.answermetrics import expected_cited, facts_found, refusal_correct
+from construction_safety_rag.answermetrics import (
+    decisions_that_differ,
+    expected_cited,
+    facts_found,
+    refusal_correct,
+)
 
 # facts_found
 
@@ -104,3 +109,32 @@ def test_an_unknown_kind_is_an_error() -> None:
 
 def test_facts_found_ignores_no_break_spaces_and_hyphens() -> None:
     assert facts_found("a drop of 6\u202ffeet or a cave\u2011in", ["6 feet", "cave-in"]) == 2
+
+
+# decisions_that_differ
+
+
+def test_the_same_decisions_differ_in_nothing() -> None:
+    decisions = {"a": True, "b": False}
+
+    assert decisions_that_differ(decisions, dict(decisions)) == []
+
+
+def test_a_question_answered_by_one_run_and_refused_by_the_other_differs() -> None:
+    assert decisions_that_differ({"a": True, "b": False}, {"a": True, "b": True}) == ["b"]
+    assert decisions_that_differ({"a": False}, {"a": True}) == ["a"]
+
+
+def test_the_ids_that_differ_come_in_the_order_of_the_first_run() -> None:
+    first = {"c": True, "a": True, "b": True}
+    second = {"a": False, "b": False, "c": False}
+
+    assert decisions_that_differ(first, second) == ["c", "a", "b"]
+
+
+def test_a_question_that_only_one_run_asked_is_not_compared() -> None:
+    assert decisions_that_differ({"a": True, "only-here": True}, {"a": True, "other": False}) == []
+
+
+def test_two_empty_runs_do_not_differ() -> None:
+    assert decisions_that_differ({}, {}) == []

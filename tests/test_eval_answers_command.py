@@ -297,3 +297,41 @@ def test_the_levels_do_not_share_cached_answers(
     cli.main(command(tmp_path, questions, "--level", "plain", "--limit", "1"))
 
     assert fake.asked == 2  # the third run is the first one again, from the cache
+
+
+def test_the_report_can_compare_the_decisions_with_another_run(
+    tmp_path: Path,
+    questions: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
+    cli.main(command(tmp_path, questions, "--level", "plain"))
+    cli.main(command(tmp_path, questions, "--level", "expert"))
+    capsys.readouterr()
+    plain, expert = sorted((tmp_path / "runs").glob("*.jsonl"), key=lambda path: path.name)
+
+    code = cli.main(["eval-report", str(expert), "--file", str(questions), "--against", str(plain)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert f"same decision as {plain.name}: 3/3" in out
+
+
+def test_a_missing_trace_to_compare_with_is_an_error(
+    tmp_path: Path,
+    questions: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: FakeGroq())
+    cli.main(command(tmp_path, questions))
+    capsys.readouterr()
+    [trace] = list((tmp_path / "runs").glob("*.jsonl"))
+
+    code = cli.main(
+        ["eval-report", str(trace), "--file", str(questions), "--against", str(tmp_path / "x")]
+    )
+
+    assert code == 1
+    assert "cannot report on" in capsys.readouterr().err

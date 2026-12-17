@@ -489,3 +489,14 @@ def test_an_unknown_level_is_refused_before_the_model_is_called() -> None:
         answer_question("top rail", Index(CHUNKS), llm, min_score=0, level="loud")
 
     assert llm.calls == []
+
+
+def test_a_level_that_is_not_standard_starts_by_asking_whether_the_excerpts_answer() -> None:
+    assert LEVELS["standard"] in SYSTEM_PROMPT
+    for level in ("plain", "expert"):
+        assert LEVELS[level].startswith("If the excerpts answer the question")
+        assert LEVELS[level].endswith("follow the rules above.")
+
+
+def test_the_plain_level_keeps_the_numbers_and_their_conditions() -> None:
+    assert "every number, unit and condition" in LEVELS["plain"]

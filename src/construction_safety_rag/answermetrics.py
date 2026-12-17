@@ -1,7 +1,7 @@
 """Judging an answer against what the question says it should have: facts, citations, refusal."""
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from construction_safety_rag.chunks import matches
 from construction_safety_rag.evalset import COVERED, KINDS
@@ -51,3 +51,16 @@ def refusal_correct(kind: str, answered: bool) -> bool:
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}: choose from {', '.join(KINDS)}")
     return answered == (kind in COVERED)
+
+
+def decisions_that_differ(answered: Mapping[str, bool], reference: Mapping[str, bool]) -> list[str]:
+    """The ids of the questions where one run answered and the other refused.
+
+    Both mappings give, for each question id, whether the run answered (True) or refused (False).
+    Only the questions that both runs asked count, and the ids come in the order of `answered`.
+    """
+    return [
+        question_id
+        for question_id, did_answer in answered.items()
+        if question_id in reference and did_answer != reference[question_id]
+    ]

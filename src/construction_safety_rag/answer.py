@@ -27,20 +27,26 @@ NOT_COVERED = (
 )
 
 # How the answer is written, by level. Only the style changes: the excerpts, the refusals and
-# the citations are the same at every level, and the numbers and conditions must stay exact.
+# the citations are the same at every level, so a level that is not the standard one starts by
+# saying that the style applies when the excerpts answer the question. The numbers and
+# conditions must stay exact. Measured on dev: a style text without that first sentence made
+# "plain" answer a question the text does not cover, and "expert" refuse answerable ones.
 LEVELS = {
     "plain": (
-        "Answer in plain, simple English for a worker on site: short sentences and everyday "
-        "words, and explain a technical term if you must use it. Keep every number, unit and "
-        "condition exactly as the rule gives it."
+        "If the excerpts answer the question, write the answer in plain, simple English for a "
+        "worker on site: short sentences and everyday words, and explain a technical term if you "
+        "must use it. Keep every number, unit and condition exactly as the rule gives it, with "
+        "the case it applies to. If they do not answer it, follow the rules above."
     ),
     "standard": (
         "Answer in plain English, in a few sentences. Say what the rule requires, with its numbers."
     ),
     "expert": (
-        "Answer precisely, for a safety manager: use the terms of the rule, give the exact "
-        "numbers, units and conditions, and the exceptions that apply, and say which cited "
-        "excerpt each point comes from."
+        "If the excerpts answer the question, write the answer precisely, for a safety manager: "
+        "use the terms of the rule, give the exact numbers, units and conditions, and the "
+        "exceptions that apply, and say which cited excerpt each point comes from. An excerpt "
+        "that answers the question in other words still answers it. If they do not answer it, "
+        "follow the rules above."
     ),
 }
 DEFAULT_LEVEL = "standard"

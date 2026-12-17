@@ -34,6 +34,9 @@ rules, each starting with its label in square brackets, and a question.
 Rules:
 - Use only the excerpts. If they do not contain the answer, set "answered" to false and say in \
 "answer" that the excerpts do not cover the question. Never answer from memory.
+- Answer only the question that was asked. If the excerpts answer a related question (another \
+case, another kind of thing, another number) but not this one, set "answered" to false and say \
+what is missing, instead of answering the related question.
 - Put in "citations" the label of every excerpt your answer uses, copied exactly as written \
 between the square brackets, and no other label.
 - Answer in plain English, in a few sentences. Say what the rule requires, with its numbers.

@@ -12,6 +12,7 @@ from pathlib import Path
 from construction_safety_rag import __version__, db, ecfr
 from construction_safety_rag.agent import MAX_STEPS, run_agent
 from construction_safety_rag.agentcases import check_cases, load_cases
+from construction_safety_rag.agentcompare import ask_plain, format_side_by_side
 from construction_safety_rag.agenteval import DEFAULT_MEMORY, evaluate_agent
 from construction_safety_rag.agentreport import format_agent_summary, format_turns
 from construction_safety_rag.agenttools import ToolBox
@@ -366,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_MEMORY,
         help="how many earlier turns are remembered; 0 for none (default: %(default)s)",
+    )
+    agent_eval.add_argument(
+        "--compare",
+        action="store_true",
+        help="also ask the same turns with the plain pipeline (one search, one answer) and compare",
     )
     agent_eval.add_argument(
         "--cache", type=Path, default=Path(".eval-cache"), help="where the replies are kept"
@@ -727,6 +733,7 @@ def run_eval_agent(
     pause: float,
     max_steps: int,
     memory: int,
+    compare: bool,
     cache: Path,
     runs: Path,
     date: str,
@@ -783,6 +790,22 @@ def run_eval_agent(
     print(format_turns(evaluation.runs))
     print()
     print(format_agent_summary(evaluation.runs))
+    if compare and evaluation.runs and not evaluation.error:
+        print()
+        try:
+            plain = ask_plain(
+                evaluation.runs,
+                split,
+                index,
+                CachedLLM(groq, cache, groq.model),
+                retrieve,
+                retrieval,
+                pause,
+            )
+        except LLMError as error:
+            print(f"error: the plain pipeline stopped: {error}", file=sys.stderr)
+            return 1
+        print(format_side_by_side(evaluation.runs, plain))
     print(f"\ntrace: {trace_path}")
     if evaluation.error:
         print(f"error: the model stopped the run: {evaluation.error}", file=sys.stderr)
@@ -924,6 +947,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.pause,
             args.max_steps,
             args.memory,
+            args.compare,
             args.cache,
             args.runs,
             args.date,

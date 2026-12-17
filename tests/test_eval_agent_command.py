@@ -226,3 +226,41 @@ def test_a_budget_that_is_too_small_is_an_error(
 
     assert code == 1
     assert "--max-tokens must be at least" in capsys.readouterr().err
+
+
+def test_compare_asks_the_same_turns_with_the_plain_pipeline(
+    tmp_path: Path,
+    cases: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = script()
+
+    def complete(system: str, user: str, schema: Mapping[str, Any]) -> str:
+        fake.asked += 1
+        label = user.split("[", 1)[1].split("]", 1)[0]
+        return json.dumps({"answered": True, "answer": "42 inches", "citations": [label]})
+
+    fake.complete = complete  # type: ignore[attr-defined]
+    monkeypatch.setattr(cli, "make_groq", lambda model: fake)
+
+    code = cli.main(command(tmp_path, cases, "--compare"))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "agent and plain ask on the same 2 turns:" in out
+    assert "decision right: agent" in out
+    assert out.index("agent run: 2 turns") < out.index("agent and plain ask")
+
+
+def test_without_compare_the_plain_pipeline_is_not_asked(
+    tmp_path: Path,
+    cases: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: script())
+
+    cli.main(command(tmp_path, cases))
+
+    assert "plain ask" not in capsys.readouterr().out

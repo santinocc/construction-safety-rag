@@ -1,0 +1,161 @@
+# Cases for the agent (see src/construction_safety_rag/agentcases.py). A case is a conversation:
+# its turns are asked in order and the agent remembers the earlier ones. `must_use` lists the
+# tools the agent must have called. The turns reuse sections checked for eval/questions.toml.
+# Dev cases are for tuning; test cases are read once, at the end.
+
+[[case]]
+id = "guardrail-rails"
+split = "dev"
+notes = "a plain lookup that the plain pipeline also answers: the baseline"
+
+[[case.turn]]
+text = "How many rails does a guardrail around the edge of a floor need?"
+kind = "answerable"
+expected_sections = ["1926.502(b)(1)", "1926.502(b)(2)"]
+key_facts = ["top rail", "midrail"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "trench-exit"
+split = "dev"
+notes = "a plain lookup with two numbers and a condition"
+
+[[case.turn]]
+text = "How close does a way out have to be for workers in a deep trench?"
+kind = "answerable"
+expected_sections = ["1926.651(c)(2)"]
+key_facts = ["25 feet", "4 feet"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "utility-lines"
+split = "dev"
+notes = "the first search of the plain pipeline missed this section: the agent may search again"
+
+[[case.turn]]
+text = "What do I have to do when my excavator gets close to where a gas line might be?"
+kind = "answerable"
+expected_sections = ["1926.651(b)(3)"]
+key_facts = ["exact location"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "other-way-up"
+split = "dev"
+notes = "another search miss of the plain pipeline"
+
+[[case.turn]]
+text = "Can I go up to the next floor by a way that is not a stairway?"
+kind = "answerable"
+expected_sections = ["1926.1051(a)"]
+key_facts = ["19 inches", "ramp"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "scaffold-height-near-miss"
+split = "dev"
+notes = "the text has scaffold heights for other things but no height from which a scaffold is required: the agent must refuse"
+
+[[case.turn]]
+text = "From what building height is a scaffold required?"
+kind = "not_covered"
+must_use = ["search_rules"]
+
+[[case]]
+id = "lasers"
+split = "dev"
+notes = "a topic the text does not have"
+
+[[case.turn]]
+text = "Do I need a special kind of protection against lasers?"
+kind = "not_covered"
+must_use = ["search_rules"]
+
+[[case]]
+id = "edge-then-scaffold"
+split = "dev"
+notes = "a follow-up that needs the memory of the first question"
+
+[[case.turn]]
+text = "From what height above a lower level must a worker at an unprotected edge be protected from falling?"
+kind = "answerable"
+expected_sections = ["1926.501(b)(1)"]
+key_facts = ["6 feet"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "And for a worker on a scaffold?"
+kind = "answerable"
+expected_sections = ["1926.451(g)(1)"]
+key_facts = ["10 feet"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "hole-then-oxygen"
+split = "dev"
+notes = "a follow-up about the same excavation"
+
+[[case.turn]]
+text = "Do I need guardrails around an excavated hole?"
+kind = "answerable"
+expected_sections = ["1926.501(b)(7)"]
+key_facts = ["6 feet", "barricades"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "If it is very deep, do I have to worry about enough oxygen in it?"
+kind = "answerable"
+expected_sections = ["1926.651(g)(1)"]
+key_facts = ["19.5", "4 feet"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "ladder-on-scaffold"
+split = "test"
+notes = "a plain lookup"
+
+[[case.turn]]
+text = "Can a worker put a ladder on a scaffold platform to reach higher?"
+kind = "answerable"
+expected_sections = ["1926.451(f)(15)"]
+key_facts = ["large area"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "trench-then-materials"
+split = "test"
+notes = "a follow-up about the same trench"
+
+[[case.turn]]
+text = "How close does a way out have to be for workers in a deep trench?"
+kind = "answerable"
+expected_sections = ["1926.651(c)(2)"]
+key_facts = ["25 feet"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "And how far from the edge must stored materials be kept?"
+kind = "answerable"
+expected_sections = ["1926.651(j)(2)"]
+key_facts = ["2 feet"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "shield-depth-near-miss"
+split = "test"
+notes = "the text only says an excavation may go 2 feet below the bottom of a shield (1926.652(g)(2)); it gives no maximum depth for a shield: the agent must refuse"
+
+[[case.turn]]
+text = "What is the maximum trench depth a trench box (shield) may be used in?"
+kind = "not_covered"
+must_use = ["search_rules"]
+
+[[case]]
+id = "extinguishers"
+split = "test"
+notes = "a topic the text does not have"
+
+[[case.turn]]
+text = "Is it OK not to have fire extinguishers at the jobsite?"
+kind = "not_covered"
+must_use = ["search_rules"]

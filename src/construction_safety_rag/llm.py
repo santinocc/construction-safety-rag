@@ -3,11 +3,15 @@
 The rest of the program only knows the `LLM` interface: give it a system message, a user message
 and the JSON schema the answer must follow, and get the answer's text back. `GroqClient` is the
 one real implementation; the tests use a fake one, so they never call the network or need a key.
+
+The agent talks differently: it sends the whole conversation and the tools the model may call,
+and gets back either an answer or calls to those tools (`ChatLLM`).
 """
 
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -28,6 +32,53 @@ class LLMError(Exception):
 class LLM(Protocol):
     def complete(self, system: str, user: str, schema: Mapping[str, Any]) -> str:
         """Returns the text of the model's answer, which follows `schema`."""
+        ...
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One call the model asks us to make: its id, the tool's name and the arguments as JSON text.
+
+    The arguments are what the model wrote, so they may not be valid JSON or may miss a field:
+    whoever runs the tool checks them.
+    """
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class ChatReply:
+    """What the model sent in a conversation: some text, and the tools it wants called.
+
+    Either may be empty. A reply with tool calls is not the final answer: we run the tools, add
+    their results to the conversation and ask again.
+    """
+
+    content: str
+    tool_calls: tuple[ToolCall, ...] = ()
+
+    def as_message(self) -> dict[str, Any]:
+        """The reply as a message to add to the conversation, as the API expects it back."""
+        message: dict[str, Any] = {"role": "assistant", "content": self.content or None}
+        if self.tool_calls:
+            message["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in self.tool_calls
+            ]
+        return message
+
+
+class ChatLLM(Protocol):
+    def chat(
+        self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
+    ) -> ChatReply:
+        """The model's next message in this conversation, which may call some of `tools`."""
         ...
 
 
@@ -98,6 +149,37 @@ class GroqClient:
         if not content:
             raise LLMError("Groq sent an empty answer")
         return str(content)
+
+    def chat(
+        self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
+    ) -> ChatReply:
+        body = {
+            "model": self.model,
+            "messages": [dict(message) for message in messages],
+            "tools": [dict(tool) for tool in tools],
+            "tool_choice": "auto",
+            "temperature": 0,
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
+            "reasoning_effort": "low",
+        }
+        response = self._post(body)
+        try:
+            data = response.json()
+            choice = data["choices"][0]
+            message = choice["message"]
+            content = message.get("content") or ""
+            calls = tuple(
+                ToolCall(call["id"], call["function"]["name"], call["function"]["arguments"])
+                for call in message.get("tool_calls") or []
+            )
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+            raise LLMError("Groq sent an answer in a shape we do not know") from error
+        self.last_tokens = _tokens_used(data)
+        if choice.get("finish_reason") == "length":
+            raise LLMError("the answer was cut off: it used all the tokens it was allowed")
+        if not content and not calls:
+            raise LLMError("Groq sent an empty answer")
+        return ChatReply(str(content), calls)
 
     def _post(self, body: dict[str, Any]) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self.api_key}"}

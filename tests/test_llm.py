@@ -10,8 +10,10 @@ from construction_safety_rag.llm import (
     DEFAULT_MODEL,
     MAX_RETRIES,
     MAX_WAIT,
+    ChatReply,
     GroqClient,
     LLMError,
+    ToolCall,
     groq_from_env,
 )
 
@@ -278,3 +280,110 @@ def test_a_missing_env_file_is_not_an_error(tmp_path: Path) -> None:
 def test_the_settings_are_the_ones_we_chose() -> None:
     assert DEFAULT_MODEL == "openai/gpt-oss-120b"
     assert (MAX_RETRIES, MAX_WAIT) == (3, 60.0)
+
+
+# chat (the conversation with tools)
+
+TOOLS = [
+    {"type": "function", "function": {"name": "search_rules", "parameters": {"type": "object"}}}
+]
+
+
+def calls_reply(*calls: dict[str, object], content: str | None = None) -> httpx.Response:
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": content,
+        "tool_calls": list(calls),
+    }
+    return httpx.Response(
+        200, json={"choices": [{"message": message, "finish_reason": "tool_calls"}]}
+    )
+
+
+def call(id: str, name: str, arguments: str) -> dict[str, object]:
+    return {"id": id, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+def test_the_conversation_and_the_tools_are_sent_without_a_schema() -> None:
+    requests: list[httpx.Request] = []
+    client, _ = client_for([reply("hello")], requests)
+    messages = [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
+
+    client.chat(messages, TOOLS)
+
+    body = json.loads(requests[0].content)
+    assert body["messages"] == messages
+    assert body["tools"] == TOOLS
+    assert body["tool_choice"] == "auto"
+    assert body["temperature"] == 0
+    assert "response_format" not in body
+    assert requests[0].headers["authorization"] == f"Bearer {KEY}"
+
+
+def test_a_text_reply_has_no_tool_calls() -> None:
+    client, _ = client_for([reply("42 inches", usage={"total_tokens": 321})])
+
+    result = client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+    assert result == ChatReply("42 inches", ())
+    assert client.last_tokens == 321
+
+
+def test_tool_calls_are_read_with_their_ids_names_and_arguments() -> None:
+    client, _ = client_for(
+        [calls_reply(call("c1", "search_rules", '{"query": "top rail"}'), call("c2", "open", "{}"))]
+    )
+
+    result = client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+    assert result.content == ""
+    assert result.tool_calls == (
+        ToolCall("c1", "search_rules", '{"query": "top rail"}'),
+        ToolCall("c2", "open", "{}"),
+    )
+
+
+def test_a_reply_with_tool_calls_goes_back_into_the_conversation_as_the_api_expects() -> None:
+    result = ChatReply("", (ToolCall("c1", "search_rules", '{"query": "x"}'),))
+
+    assert result.as_message() == {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "c1",
+                "type": "function",
+                "function": {"name": "search_rules", "arguments": '{"query": "x"}'},
+            }
+        ],
+    }
+    assert ChatReply("done").as_message() == {"role": "assistant", "content": "done"}
+
+
+def test_a_reply_without_text_or_calls_is_an_error() -> None:
+    client, _ = client_for([reply(content="")])
+
+    with pytest.raises(LLMError, match="empty"):
+        client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+
+def test_a_reply_in_a_shape_we_do_not_know_is_an_error() -> None:
+    client, _ = client_for([httpx.Response(200, json={"choices": []})])
+
+    with pytest.raises(LLMError, match="shape"):
+        client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+
+def test_a_chat_that_was_cut_off_is_an_error() -> None:
+    client, _ = client_for([reply("half", finish_reason="length")])
+
+    with pytest.raises(LLMError, match="cut off"):
+        client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+
+def test_a_chat_retries_when_there_are_too_many_requests() -> None:
+    limited = httpx.Response(429, headers={"retry-after": "2"}, json={})
+    client, waits = client_for([limited, reply("ok")])
+
+    assert client.chat([{"role": "user", "content": "hi"}], TOOLS).content == "ok"
+    assert waits == [2.0]

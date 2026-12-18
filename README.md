@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 to 4 of the plan are done and Stage 5 has started. This list shows only what is actually done.
+Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases, and its `test` cases have not been run. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -24,7 +24,7 @@ Stage 4 (LangChain and LlamaIndex, optional group `frameworks`):
 
 - [x] the same retrieval rebuilt with LangChain and with LlamaIndex, each with its own pgvector store, our embedding model and our BM25, and `csrag compare-index --framework {langchain,llamaindex}`. Compared with my own code on the 8 answerable `dev` questions (see "LangChain and LlamaIndex"). The comparison looks at retrieval only, not at the quality of the answers
 
-Stage 5 (the full evaluation, in progress):
+Stage 5 (the full evaluation):
 
 - [x] the evaluation set grew to 41 questions (see "The evaluation questions") and has a new kind, `ambiguous`
 - [x] `csrag eval-retrieval`: where the right section ranks for each way of searching (words, meaning, both, and both plus a re-ranking model), with confidence intervals, and what the "not covered" check does. It uses no language model, so it costs nothing ("Measuring the retrieval")
@@ -33,11 +33,18 @@ Stage 5 (the full evaluation, in progress):
 - [x] a check of the yes or no for 3 questions with a wrong premise (`verdict` in the questions file; the answer must start with that word). The other yes or no questions are still read by hand
 - [x] a second "not covered" check for the `rerank` search, on the best re-ranking score (see the tuning table)
 - [x] two explanation levels (`plain` and `standard`) measured on the dev questions. The first wording of `plain` and `expert` changed the decisions; `plain` passes with the new wording, and `expert` was removed (see "Explanation levels")
+- [x] the 14 `test` questions read once, with the numbers in "The test questions, read once"
+
+Stage 6 (the agent, in progress):
+
+- [x] `csrag agent`: the model searches the rules with tools (`search_rules`, `open_section`) and finishes by calling `answer`; it remembers the last turns of the conversation. Every citation must come from a section a tool showed (see "The agent")
+- [x] 12 cases (8 `dev`, 4 `test`, two of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
+- [x] measured on the `dev` cases with two models, and compared with the plain pipeline
 
 Not done yet:
 
-- [ ] Stage 5, the rest: the new wording of the levels measured on Groq, reading the test questions once (`--final`) and the results on them
-- [ ] Stage 6: an agent with tools, memory and guardrails
+- [ ] Stage 6, the rest: the 4 `test` agent cases have not been run; the tools `ask_user` and `build_checklist`, and listing the cases when a question is ambiguous, are not built
+- [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
 ## The data
@@ -197,7 +204,7 @@ What this says, and what it does not:
 
 ### What was changed after looking at the dev results
 
-Every change below was made after seeing results on the `dev` questions, so those numbers are tuned and optimistic. The `test` questions have not been read.
+Every change below was made after seeing results on the `dev` questions, so those numbers are tuned and optimistic. The `test` questions were read once, after all of them (see "The test questions, read once").
 
 | Change | Why | Effect |
 |---|---|---|
@@ -206,7 +213,7 @@ Every change below was made after seeing results on the `dev` questions, so thos
 | A citation of a section is accepted when a part of it was sent, and the text after the brackets is ignored | Without this, citing `1926.450(b)` when `(b) (part 2)` was sent was a false alarm | Fewer false problems |
 | The re-ranking model as a fourth way of searching | The right section ranked low | Better ranking, but it made one near miss worse (below) |
 | A rule in the prompt: answer only the question that was asked | With re-ranking, "At what height is a scaffold required?" was answered 3 times of 3 with the rules for designing tall scaffolds. With plain `hybrid` it was refused 3 of 3 | On 24 `dev` questions: not-covered refused 6 of 6 (before 5 of 6), answers with problems 0 of 14 (before 2 of 17), covered answered 14 of 18 (before 16 of 18). One of the two losses is a retrieval miss turned into an honest refusal, the other a hedge on a two-case question. I kept the rule and did not reword it for one question |
-| A second "not covered" check for the `rerank` search: the model is not asked when the best re-ranking score is under -2.0 (`RERANK_MIN_SCORE`) | The BM25 check stops 0 of 7 not-covered questions, and each one the model refuses still costs a call of a free allowance | On the 27 `dev` questions it stopped 8: 6 of the 7 not-covered ones (the model had refused all 7 anyway, so refusals did not improve; 6 calls were saved) and 2 covered ones that retrieval had already missed. One of them (`utility-lines-near-dig`) had been answered, without its key fact, and is now refused. The limit was chosen on these same questions, so it is optimistic; it is checked once on the `test` split. It does not stop the near miss about scaffold heights (score 7.3) |
+| A second "not covered" check for the `rerank` search: the model is not asked when the best re-ranking score is under -2.0 (`RERANK_MIN_SCORE`) | The BM25 check stops 0 of 7 not-covered questions, and each one the model refuses still costs a call of a free allowance | On the 27 `dev` questions it stopped 8: 6 of the 7 not-covered ones (the model had refused all 7 anyway, so refusals did not improve; 6 calls were saved) and 2 covered ones that retrieval had already missed. One of them (`utility-lines-near-dig`) had been answered, without its key fact, and is now refused. The limit was chosen on these same questions, so it is optimistic; on the `test` split it stopped 4 of 14, see below. It does not stop the near miss about scaffold heights (score 7.3) |
 | The `expert` level | Its decisions differed from `standard` with both wordings | Removed; see "Explanation levels" |
 
 Known limits that I have not fixed: the retrieval misses above; the near miss of a topic the text covers is the dangerous kind and I have only 2 clean examples on `dev` (both refused with the rule); the `thin-planks` question is doubtful (the section I expect does not mention planks).
@@ -229,6 +236,62 @@ So the style text of `plain` now starts with "if the excerpts answer the questio
 
 - **`plain`: passes.** It made the same decision as `standard` on 26 of 27 questions and kept "4 feet". The one difference is a refusal of `scaffold-blocks-only-access`, a question the text answers (and `standard` answered it with 0 of 2 key facts, so it is not a clean loss).
 - **`expert`: removed.** With the new wording, a first run reached only 9 of 27 questions because the free daily allowance ran out; I ran it again the next evening on all 27. It made the same decision as `standard` on 22 of 27 (the rule needs 26), answered 13 of the 20 covered questions, and gave an answer to the near miss `scaffold-required-height`, which the text does not cover. It refused `hard-hat`, `scaffold-blocks-only-access` and `safety-net-new-or-used`, which the text answers; its one difference in the other direction was answering `scaffold-max-weight`, which `standard` refused. Its decisions changed in both directions with both wordings, so I took the level out instead of keeping one I cannot trust. The next thing to try, if a safety-manager style is wanted, is to decide first whether the excerpts answer the question and only then write the answer (two calls for each question); I have not done it.
+
+### The test questions, read once
+
+After the changes above were fixed, the 14 `test` questions were asked once (`--final`; gpt-oss-120b, `rerank`, `standard` level). Nothing was changed after seeing them, and the answers were not used to tune anything.
+
+| | test (14 questions: 8 covered, 6 not covered) | dev (for comparison) |
+|---|---|---|
+| answered when it should | 6/8 (41%-93%) | 16/20 (58%-92%) |
+| refused when it should | 6/6 (61%-100%) | 7/7 (65%-100%) |
+| every key fact found | 3/8 (14%-69%) | 11/20 (34%-74%) |
+| every expected section cited | 5/8 (31%-86%) | 11/20 (34%-74%) |
+| starts with the right yes or no | 1/1 | 2/2 |
+| answers without problems | 6/6 (61%-100%) | 16/16 (81%-100%) |
+
+- The test numbers are inside the dev intervals, but the intervals are wide, so this shows no collapse and does not show that the dev numbers were fair. The dev numbers were tuned; I read the test ones as the more honest of the two.
+- Two covered questions were not answered: `narrow-scaffold-platform` (the model refused) and `training-sticker` (the re-ranking gate stopped it, so the model was never asked).
+- The re-ranking gate stopped 4 of the 14: 3 not-covered questions (right) and `training-sticker` (wrong). On `dev` it stopped 6 of 7 not-covered and 2 covered ones, so this matches the warning that it was tuned on the same questions.
+- Key facts found, one by one: 4 of 10. This is low, and I have not looked into why: changing the key facts of the `test` questions after seeing the answers would be tuning on them.
+
+## The agent
+
+```sh
+uv run csrag agent "How high must the top rail of a guardrail be?"   # one question
+uv run csrag agent --verbose                                         # type questions; it remembers the last 4 turns
+uv run csrag eval-agent --compare            # the dev cases, then the same turns with the plain pipeline
+uv run csrag eval-agent-report eval/runs/<a trace>.jsonl             # the report again, free
+```
+
+The model gets two tools to read the rules, `search_rules` (the same search as `csrag ask`) and `open_section`, and must finish by calling `answer` with its answer and citations. My own loop runs it with Groq's tool calling, for at most 4 model calls for a question. Guardrails in code, not in the prompt: a citation counts only if a tool showed that section during that turn; a reply in plain text, or an empty one, gets one nudge to call `answer`; a tool call that Groq cannot read is tried once more (with a message that says what was wrong); and on the last step only `answer` is offered. The memory is the last 4 turns, the questions and the final answers (never the tool results), kept for the session.
+
+A case is one or two turns in `eval/agent_cases.toml`. Each turn is judged without a model on: answered or refused as it should be, the tools it had to use, citations that tools showed, key facts and expected sections. `--compare` asks the same turns with the plain pipeline (one search, one answer, no memory) and prints both side by side.
+
+Results on the 8 `dev` cases (10 turns), `rerank` search, with the temperature at 0:
+
+| | agent, 120b | agent, 20b | plain `ask`, 120b |
+|---|---|---|---|
+| turns without behaviour problems | 9/10 (60%-98%) | 6/10 (31%-83%) | not measured |
+| answered or refused as it should | 9/10 (60%-98%) | 9/10 (60%-98%) | 6/10 (31%-83%) |
+| every key fact found (8 covered turns) | 7/8 (53%-98%) | 5/8 (31%-86%) | 3/8 (14%-69%) |
+| every expected section cited | 7/8 (53%-98%) | 5/8 (31%-86%) | 3/8 (14%-69%) |
+
+On the 20b run the agent used 35,307 tokens in 29 calls, and the plain pipeline used 5,867 tokens for the same 10 turns: about 6 times more. Read the table with care:
+
+- **It is 10 turns on `dev`, so the intervals overlap.** The `test` cases (4 cases, 5 turns) have not been run.
+- **Part of the lead is the gate.** The plain pipeline never asked the model on 3 of the 4 turns it got wrong, because its "not covered" checks stopped them (`utility-lines`, `other-way-up` and the second turn of `hole-then-oxygen`); the model refused the fourth (`guardrail-rails`). The agent's search has no such check. So the table does not show that tools are better than a gate that was tuned on other questions.
+- **The agent answers a near miss that the plain pipeline refuses.** "From what building height is a scaffold required?" is not answered by the text. On both models the agent answered "6 feet or more" and cited `1926.501(b)(9)`, a section it had really been shown, but which does not say that. The check on citations cannot see this kind of mistake. It is the dangerous kind (an answer that looks supported), and I did not tune anything to fix it on one case.
+- **Key facts for these cases were widened after seeing answers:** the agent wrote "6 ft" where the key fact was "6 feet", so a key fact may list alternatives (`"6 feet|6 ft"`) and I added the abbreviations of units, only. One miss that is a different wording of content (`exact location`, answered as "the location") was left as it was. This changed 120b from 5/8 to 7/8.
+
+What was changed after looking at the `dev` results of the agent:
+
+| Change | Why | Effect |
+|---|---|---|
+| A sentence in the prompt, and one nudge when the model answers in plain text | The second turn of both two-turn cases was answered in plain text, copying the memory, with no `answer` call (20b) | Those turns now answer: 5/10 to 6/10 turns clean |
+| Only `answer` on the last step | 3 turns searched 4 times in a row and ended as a refusal of a question the text covers (20b) | They now end with an answer or a refusal, but 3 of them were weak answers (one with no citations, two citing sections that no tool showed), and one is the near miss above |
+| A message with the retry of a tool call Groq cannot read | The same request gave the same broken call twice (at temperature 0), so a plain retry cannot work | One case that failed on 20b did not fail again on 120b; that is one case, not proof |
+| An empty reply counts as a text reply | 120b once returned nothing, which stopped the whole run | The run goes on, after the nudge |
 
 ## Requirements
 

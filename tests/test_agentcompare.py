@@ -5,7 +5,7 @@ from typing import Any
 
 from construction_safety_rag.agent import AgentResult
 from construction_safety_rag.agentcases import Turn
-from construction_safety_rag.agentcompare import ask_plain, format_side_by_side
+from construction_safety_rag.agentcompare import ask_plain, format_side_by_side, format_turn_by_turn
 from construction_safety_rag.agenteval import TurnRun
 from construction_safety_rag.answer import Answer
 from construction_safety_rag.bm25 import Index
@@ -145,3 +145,23 @@ def test_the_cost_counts_what_this_run_spent() -> None:
 
 def test_no_turns_do_not_fail() -> None:
     assert "same 0 turns" in format_side_by_side([], [])
+
+
+# format_turn_by_turn
+
+
+def test_each_turn_shows_what_both_sides_did() -> None:
+    agent = [agent_run(), agent_run(UNCOVERED, answered=True, number=2)]
+    plain = [plain_run(answered=False, called_model=False), plain_run(UNCOVERED, answered=False)]
+
+    lines = format_turn_by_turn(agent, plain).splitlines()
+
+    assert lines[0].startswith("case#1")
+    assert "agent answered ok" in lines[0]
+    assert "plain refused WRONG (gate)" in lines[0]
+    assert "agent answered WRONG" in lines[1]
+    assert lines[1].endswith("plain refused ok")
+
+
+def test_no_turns_give_no_lines() -> None:
+    assert format_turn_by_turn([], []) == ""

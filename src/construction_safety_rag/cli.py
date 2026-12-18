@@ -12,8 +12,13 @@ from pathlib import Path
 from construction_safety_rag import __version__, db, ecfr
 from construction_safety_rag.agent import MAX_STEPS, run_agent
 from construction_safety_rag.agentcases import check_cases, load_cases
-from construction_safety_rag.agentcompare import ask_plain, format_side_by_side
+from construction_safety_rag.agentcompare import (
+    ask_plain,
+    format_side_by_side,
+    format_turn_by_turn,
+)
 from construction_safety_rag.agenteval import DEFAULT_MEMORY, evaluate_agent
+from construction_safety_rag.agenteval import run_from_record as agent_run_from_record
 from construction_safety_rag.agentreport import format_agent_summary, format_turns
 from construction_safety_rag.agenttools import ToolBox
 from construction_safety_rag.answer import (
@@ -235,6 +240,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="another trace: also say on how many questions both runs made the same decision "
         "(answered or refused)",
+    )
+
+    agent_report = commands.add_parser(
+        "eval-agent-report",
+        help="print the report of an agent run again, from its trace (no model, free)",
+    )
+    agent_report.add_argument("trace", type=Path, help="the .jsonl file a run of eval-agent wrote")
+    agent_report.add_argument(
+        "--file", type=Path, default=Path("eval/agent_cases.toml"), help="the cases (TOML)"
     )
 
     compare = commands.add_parser(
@@ -592,6 +606,21 @@ def run_eval_report(trace: Path, file: Path, against: Path | None = None) -> int
     return 0
 
 
+def run_eval_agent_report(trace: Path, file: Path) -> int:
+    """Prints the report of an agent run again from its trace, with the cases as they are now."""
+    try:
+        cases = {case.id: case for case in load_cases(file)}
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        runs = [agent_run_from_record(json.loads(line), cases) for line in lines if line.strip()]
+    except (EvalSetError, OSError, ValueError, KeyError, IndexError) as error:
+        print(f"error: cannot report on {trace}: {error!r}", file=sys.stderr)
+        return 1
+    print(format_turns(runs))
+    print()
+    print(format_agent_summary(runs))
+    return 0
+
+
 def make_embedder() -> Embedder:
     """The model that turns text into vectors, set up from the environment and the .env file."""
     load_dotenv()
@@ -805,6 +834,8 @@ def run_eval_agent(
         except LLMError as error:
             print(f"error: the plain pipeline stopped: {error}", file=sys.stderr)
             return 1
+        print(format_turn_by_turn(evaluation.runs, plain))
+        print()
         print(format_side_by_side(evaluation.runs, plain))
     print(f"\ntrace: {trace_path}")
     if evaluation.error:
@@ -917,6 +948,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if args.command == "eval-report":
         return run_eval_report(args.trace, args.file, args.against)
+    if args.command == "eval-agent-report":
+        return run_eval_agent_report(args.trace, args.file)
     if args.command == "compare-index":
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":

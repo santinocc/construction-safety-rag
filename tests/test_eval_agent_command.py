@@ -264,3 +264,31 @@ def test_without_compare_the_plain_pipeline_is_not_asked(
     cli.main(command(tmp_path, cases))
 
     assert "plain ask" not in capsys.readouterr().out
+
+
+def test_the_report_of_a_run_can_be_printed_again_from_its_trace(
+    tmp_path: Path,
+    cases: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "make_groq", lambda model: script())
+    cli.main(command(tmp_path, cases))
+    trace = next((tmp_path / "runs").glob("*.jsonl"))
+    capsys.readouterr()
+
+    code = cli.main(["eval-agent-report", str(trace), "--file", str(cases)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "top-rail#1" in out
+    assert "agent run: 2 turns in 2 cases" in out
+
+
+def test_a_report_of_a_trace_that_is_not_there_is_an_error(
+    tmp_path: Path, cases: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = cli.main(["eval-agent-report", str(tmp_path / "nope.jsonl"), "--file", str(cases)])
+
+    assert code == 1
+    assert "cannot report" in capsys.readouterr().err

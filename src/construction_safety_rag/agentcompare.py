@@ -102,3 +102,27 @@ def format_side_by_side(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) ->
             f"plain {sum(other.tokens for other in plain)}",
         ]
     )
+
+
+def _outcome(kind: str, answered: bool) -> str:
+    """ "answered ok", "refused WRONG" and so on: what was done, and whether it was right."""
+    done = "answered" if answered else "refused"
+    return f"{done} {'ok' if refusal_correct(kind, answered) else 'WRONG'}"
+
+
+def format_turn_by_turn(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) -> str:
+    """One line for each turn: what the agent did and what the plain pipeline did, side by side.
+
+    The plain pipeline says "gate" when a gate stopped the turn before the model was asked.
+    """
+    width = max((len(f"{run.case}#{run.number}") for run in agent), default=0)
+    lines = []
+    for run, other in zip(agent, plain, strict=True):
+        kind = run.turn.kind
+        gate = " (gate)" if not other.called_model else ""
+        lines.append(
+            f"{f'{run.case}#{run.number}':<{width}}  {kind:<11}"
+            f"  agent {_outcome(kind, run.result.answer.answered):<15}"
+            f"  plain {_outcome(kind, other.answer.answered)}{gate}"
+        )
+    return "\n".join(lines)

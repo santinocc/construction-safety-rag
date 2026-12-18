@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases, and its `test` cases have not been run. This list shows only what is actually done.
+Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases and, once, on the `test` cases. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -43,7 +43,7 @@ Stage 6 (the agent, in progress):
 
 Not done yet:
 
-- [ ] Stage 6, the rest: the 4 `test` agent cases have not been run; the tools `ask_user` and `build_checklist`, and listing the cases when a question is ambiguous, are not built
+- [ ] Stage 6, the rest: the tools `ask_user` and `build_checklist`, and listing the cases when a question is ambiguous, are not built
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -279,10 +279,24 @@ Results on the 8 `dev` cases (10 turns), `rerank` search, with the temperature a
 
 On the 20b run the agent used 35,307 tokens in 29 calls, and the plain pipeline used 5,867 tokens for the same 10 turns: about 6 times more. Read the table with care:
 
-- **It is 10 turns on `dev`, so the intervals overlap.** The `test` cases (4 cases, 5 turns) have not been run.
+- **It is 10 turns on `dev`, so the intervals overlap.** The `test` cases are below, and they are 5 turns.
 - **Part of the lead is the gate.** The plain pipeline never asked the model on 3 of the 4 turns it got wrong, because its "not covered" checks stopped them (`utility-lines`, `other-way-up` and the second turn of `hole-then-oxygen`); the model refused the fourth (`guardrail-rails`). The agent's search has no such check. So the table does not show that tools are better than a gate that was tuned on other questions.
 - **The agent answers a near miss that the plain pipeline refuses.** "From what building height is a scaffold required?" is not answered by the text. On both models the agent answered "6 feet or more" and cited `1926.501(b)(9)`, a section it had really been shown, but which does not say that. The check on citations cannot see this kind of mistake. It is the dangerous kind (an answer that looks supported), and I did not tune anything to fix it on one case.
 - **Key facts for these cases were widened after seeing answers:** the agent wrote "6 ft" where the key fact was "6 feet", so a key fact may list alternatives (`"6 feet|6 ft"`) and I added the abbreviations of units, only. One miss that is a different wording of content (`exact location`, answered as "the location") was left as it was. This changed 120b from 5/8 to 7/8.
+
+The 4 `test` cases (5 turns) were read once, on 120b, after all the changes above were fixed:
+
+| | agent, 120b | plain `ask`, 120b |
+|---|---|---|
+| answered or refused as it should | 4/5 (38%-96%) | 4/5 (38%-96%) |
+| every key fact found (3 covered turns) | 2/3 (21%-94%) | 2/3 (21%-94%) |
+| every expected section cited | 2/3 (21%-94%) | 3/3 (44%-100%) |
+
+The agent used 13 model calls and 11,841 tokens; the plain pipeline 4 calls and 4,741 tokens. With 5 turns, these numbers do not say that the agent is better or worse: on `test` it did not beat the plain pipeline. What happened:
+
+- **The near miss again.** Asked for the maximum trench depth for a shield, the agent answered "2 feet below the bottom of the shield", from `1926.652(g)(2)`, a rule about something else; the text gives no maximum depth. The plain pipeline made the same mistake. This is the second near miss answered by the agent, so it is a pattern with this kind of question, and the guardrails here do not catch it.
+- **A wrong follow-up.** To "And how far from the edge must stored materials be kept?" it answered "the depth of the trench", citing Appendix C, instead of 2 feet from `1926.651(j)(2)`. The plain pipeline got it right. The citation was real, so the check on citations passed.
+- **Refused correctly:** the fire extinguishers question (the plain pipeline's gate stopped it before the model).
 
 What was changed after looking at the `dev` results of the agent:
 

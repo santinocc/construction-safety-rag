@@ -5,6 +5,7 @@ from typing import Any
 from construction_safety_rag.agent import (
     AGENT_PROMPT,
     ANSWER_NUDGE,
+    BAD_CALL_HINT,
     BAD_TOOL_CALL,
     BAD_TOOL_CALL_PROBLEM,
     LAST_STEP_HINT,
@@ -263,14 +264,14 @@ def test_the_default_limit_is_a_small_number_of_model_calls() -> None:
 # A tool call that Groq cannot read
 
 
-def test_a_tool_call_that_could_not_be_read_is_tried_again() -> None:
+def test_a_tool_call_that_could_not_be_read_is_tried_again_with_a_hint() -> None:
     chat = FakeChat(BadToolCall("bad json"), calls(answer_call(citations=())))
 
     result = run_agent("How high?", chat, box())
 
     assert result.answer.answered
     assert result.steps == 2
-    assert chat.seen[0] == chat.seen[1]
+    assert chat.seen[1] == [*chat.seen[0], {"role": "user", "content": BAD_CALL_HINT}]
 
 
 def test_a_second_tool_call_that_could_not_be_read_ends_the_run_without_an_answer() -> None:

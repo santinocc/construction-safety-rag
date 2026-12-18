@@ -48,6 +48,10 @@ STEP_LIMIT = "The agent could not finish within its step limit."
 STEP_LIMIT_PROBLEM = "the agent reached the step limit without an answer"
 BAD_TOOL_CALL = "The agent could not finish: the model wrote a tool call that could not be read."
 BAD_TOOL_CALL_PROBLEM = "the model's tool call could not be read, twice"
+BAD_CALL_HINT = (
+    "Your last tool call was not valid JSON. Call the tool again, with the arguments as a JSON "
+    "object: for answer, the fields answered, answer and citations."
+)
 BAD_CALL_RETRIES = 1  # a call that could not be read is tried again this many times
 
 
@@ -123,6 +127,7 @@ def run_agent(
             if failures > BAD_CALL_RETRIES:
                 answer = Answer(False, BAD_TOOL_CALL, (), (BAD_TOOL_CALL_PROBLEM,))
                 return AgentResult(answer, step, tuple(used))
+            messages.append({"role": "user", "content": BAD_CALL_HINT})
             continue
         messages.append(reply.as_message())
         if not reply.tool_calls:

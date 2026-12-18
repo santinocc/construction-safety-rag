@@ -234,6 +234,15 @@ def test_a_reply_with_text_gets_one_nudge_and_the_agent_may_then_answer() -> Non
     assert nudged[-1] == {"role": "user", "content": ANSWER_NUDGE}
 
 
+def test_an_empty_reply_gets_the_nudge_too() -> None:
+    llm = FakeChat(ChatReply(""), calls(answer_call(citations=())))
+
+    result = run_agent("How high is the top rail?", llm, box())
+
+    assert result.answer.answered
+    assert llm.seen[1][-1] == {"role": "user", "content": ANSWER_NUDGE}
+
+
 def test_the_nudge_is_given_once_in_a_turn() -> None:
     llm = FakeChat(ChatReply("text"), calls(search()), ChatReply("more text"), calls(answer_call()))
 

@@ -88,7 +88,10 @@ class ChatLLM(Protocol):
     def chat(
         self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
     ) -> ChatReply:
-        """The model's next message in this conversation, which may call some of `tools`."""
+        """The model's next message in this conversation, which may call some of `tools`.
+
+        A reply may have no text and no tool calls: the agent treats it like a text reply.
+        """
         ...
 
 
@@ -200,8 +203,6 @@ class GroqClient:
         self.last_tokens = _tokens_used(data)
         if choice.get("finish_reason") == "length":
             raise LLMError("the answer was cut off: it used all the tokens it was allowed")
-        if not content and not calls:
-            raise LLMError("Groq sent an empty answer")
         return ChatReply(str(content), calls)
 
     def _post(self, body: dict[str, Any]) -> httpx.Response:

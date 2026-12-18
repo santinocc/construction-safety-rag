@@ -412,11 +412,12 @@ def test_a_reply_with_tool_calls_goes_back_into_the_conversation_as_the_api_expe
     assert ChatReply("done").as_message() == {"role": "assistant", "content": "done"}
 
 
-def test_a_reply_without_text_or_calls_is_an_error() -> None:
+def test_a_reply_without_text_or_calls_is_an_empty_reply_not_an_error() -> None:
     client, _ = client_for([reply(content="")])
 
-    with pytest.raises(LLMError, match="empty"):
-        client.chat([{"role": "user", "content": "hi"}], TOOLS)
+    answer = client.chat([{"role": "user", "content": "hi"}], TOOLS)
+
+    assert answer.content == "" and answer.tool_calls == ()
 
 
 def test_a_reply_in_a_shape_we_do_not_know_is_an_error() -> None:

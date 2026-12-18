@@ -48,6 +48,25 @@ def test_a_number_that_is_only_part_of_another_still_matches() -> None:
     assert facts_found("142 inches", ["42 inches"]) == 1
 
 
+def test_a_key_fact_with_alternatives_is_found_when_one_of_them_is() -> None:
+    assert facts_found("A rail 6 ft high", ["6 feet|6 ft"]) == 1
+    assert facts_found("A rail 6 feet high", ["6 feet|6 ft"]) == 1
+    assert facts_found("A rail 7 feet high", ["6 feet|6 ft"]) == 0
+
+
+def test_a_key_fact_with_alternatives_counts_once() -> None:
+    assert facts_found("6 ft or 6 feet", ["6 feet|6 ft"]) == 1
+
+
+def test_an_empty_alternative_never_matches() -> None:
+    assert facts_found("anything", ["6 feet|"]) == 0
+    assert facts_found("anything", ["|"]) == 0
+
+
+def test_alternatives_ignore_case_spaces_and_hyphens_like_any_key_fact() -> None:
+    assert facts_found("A 6-FT rail", ["6 feet | 6 ft"]) == 1
+
+
 # expected_cited
 
 

@@ -24,11 +24,15 @@ def facts_found(text: str, key_facts: Sequence[str]) -> int:
 
     A key fact is a piece of text, such as "42 inches": it appears when the text contains it,
     whatever the spaces and hyphens ("42  inches" and "fall-arrest" match "42 inches" and "fall
-    arrest"), but not another form of the word ("42-inch" does not match "42 inches"). Each fact
-    counts once, however many times it appears. No key facts give 0.
+    arrest"), but not another form of the word ("42-inch" does not match "42 inches"). A key fact
+    may give alternatives, separated by "|": "6 feet|6 ft" appears when either does, and an empty
+    alternative ("6 feet|") never matches. Each fact counts once, however many times it appears.
+    No key facts give 0.
     """
     plain = _plain(text)
-    return sum(_plain(fact) in plain for fact in key_facts)
+    return sum(
+        any(part and part in plain for part in map(_plain, fact.split("|"))) for fact in key_facts
+    )
 
 
 def expected_cited(citations: Sequence[str], expected_sections: Sequence[str]) -> int:

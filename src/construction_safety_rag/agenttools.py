@@ -1,4 +1,4 @@
-"""The tools the agent may call: search the rules and open a section.
+"""The tools the agent may call: search the rules, open a section, answer, or ask the user.
 
 A tool never raises for what the model did wrong (an unknown tool, bad arguments, a section that
 does not exist): it answers with a text that starts with "error:" and says what to fix, because
@@ -62,7 +62,17 @@ ANSWER = {
         "parameters": ANSWER_SCHEMA,
     },
 }
-TOOLS = [SEARCH_RULES, OPEN_SECTION, ANSWER]
+ASK_TOOL = "ask_user"
+# The other tool that ends a turn: the agent asks the user which case they mean, and the user's
+# reply is the next turn. Like `answer`, it is not run by the toolbox.
+ASK_USER = _spec(
+    ASK_TOOL,
+    "Ask the user one short question, instead of answering, when the excerpts give different "
+    "answers for different cases and the question does not say which case it means.",
+    "question",
+    "the question for the user, such as 'Is the worker on a scaffold, at an edge, or on a ladder?'",
+)
+TOOLS = [SEARCH_RULES, OPEN_SECTION, ANSWER, ASK_USER]
 
 
 class ToolBox:

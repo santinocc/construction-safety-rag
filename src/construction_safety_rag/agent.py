@@ -6,11 +6,19 @@ at `max_steps` model calls, so a model that keeps searching cannot run up the fr
 The guardrails are in code: a citation must be a section that the tools really showed.
 """
 
+import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from construction_safety_rag.agenttools import ANSWER, ANSWER_TOOL, TOOLS, ToolBox
+from construction_safety_rag.agenttools import (
+    ANSWER,
+    ANSWER_TOOL,
+    ASK_TOOL,
+    ASK_USER,
+    TOOLS,
+    ToolBox,
+)
 from construction_safety_rag.answer import Answer, BadAnswer, parse_answer
 from construction_safety_rag.chunks import matches
 from construction_safety_rag.llm import BadToolCall, ChatLLM, ToolCall
@@ -27,6 +35,11 @@ section. Search again with other words if the excerpts do not answer the questio
 - Finish by calling answer, once, always: with answered=true and the answer, or answered=false \
 when the excerpts do not answer the question. Do this also when the earlier answers in this \
 conversation are plain text: they were written by the answer tool, and you must still call it.
+- If the excerpts give different answers for different cases (for example another height on a \
+scaffold than at an edge) and the question does not say which case it means, call ask_user with \
+one short question instead of answering. Ask only then: not when the question is clear, and not \
+when the text does not cover it. If the user already replied and does not know, answer with \
+every case.
 
 Rules:
 - Use only what the tools showed you. Never answer from memory.
@@ -41,7 +54,8 @@ the square brackets, and no other label.
 NO_ANSWER_CALL = "the model did not call the answer tool"
 LAST_STEP_HINT = (
     "This is your last step: call the answer tool with what the excerpts show, or with "
-    "answered=false if they do not answer the question."
+    "answered=false if they do not answer the question. Only if the question needs a case that "
+    "the user did not give, call ask_user."
 )
 ANSWER_NUDGE = "Call the answer tool now with your answer. Do not reply with plain text."
 STEP_LIMIT = "The agent could not finish within its step limit."
@@ -62,6 +76,7 @@ class AgentResult:
     answer: Answer
     steps: int
     tools: tuple[str, ...]
+    asked: bool = False  # the turn ended with a question for the user: it is in answer.text
 
 
 def check_tool_citations(citations: Sequence[str], seen: Collection[str]) -> list[str]:
@@ -93,6 +108,22 @@ def read_answer_call(call: ToolCall, seen: Collection[str]) -> Answer | str:
     return replace(answer, problems=tuple(problems))
 
 
+def read_ask_call(call: ToolCall) -> str:
+    """The question for the user in a call to `ask_user`; or an "error:" text.
+
+    The error text goes back to the model, which may call a tool again, when the arguments are
+    not a JSON object with a non-empty "question" text.
+    """
+    try:
+        arguments = json.loads(call.arguments)
+    except json.JSONDecodeError:
+        return "error: the arguments of ask_user are not valid JSON"
+    question = arguments.get("question") if isinstance(arguments, dict) else None
+    if not isinstance(question, str) or not question.strip():
+        return "error: ask_user needs 'question', a non-empty text"
+    return question.strip()
+
+
 def run_agent(
     question: str,
     llm: ChatLLM,
@@ -104,9 +135,10 @@ def run_agent(
 
     `history` are earlier messages of the conversation, put before the question. Each tool call
     is answered with a "tool" message that has the call's id. A reply with text and no tool calls
-    is not an answer: it ends the run as not answered, with the problem NO_ANSWER_CALL. When the
-    steps run out the result is not answered, with the problem STEP_LIMIT_PROBLEM. The tools called
-    are listed in order, `answer` included.
+    is not an answer: it ends the run as not answered, with the problem NO_ANSWER_CALL. A call to
+    `ask_user` ends the run too: `asked` is set and the question is the text of the answer. When
+    the steps run out the result is not answered, with the problem STEP_LIMIT_PROBLEM. The tools
+    called are listed in order, `answer` and `ask_user` included.
     """
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": AGENT_PROMPT},
@@ -121,7 +153,7 @@ def run_agent(
         if last:
             messages.append({"role": "user", "content": LAST_STEP_HINT})
         try:
-            reply = llm.chat(messages, [ANSWER] if last else TOOLS)
+            reply = llm.chat(messages, [ANSWER, ASK_USER] if last else TOOLS)
         except BadToolCall:
             failures += 1
             if failures > BAD_CALL_RETRIES:
@@ -141,6 +173,10 @@ def run_agent(
             used.append(call.name)
             if call.name == ANSWER_TOOL:
                 result = read_answer_call(call, toolbox.seen)
+            elif call.name == ASK_TOOL:
+                result = read_ask_call(call)
+                if not result.startswith("error:"):
+                    return AgentResult(Answer(False, result, ()), step, tuple(used), asked=True)
             else:
                 result = toolbox.run(call)
             if isinstance(result, Answer):

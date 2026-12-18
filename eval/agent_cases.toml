@@ -159,3 +159,63 @@ notes = "a topic the text does not have"
 text = "Is it OK not to have fire extinguishers at the jobsite?"
 kind = "not_covered"
 must_use = ["search_rules"]
+
+[[case]]
+id = "rail-height-ask"
+split = "dev"
+notes = "the height depends on the case (guardrail 42 inches plus or minus 3, scaffold 38 to 45, stairrail 36): it must ask, then answer for the case the user names"
+
+[[case.turn]]
+text = "How high does the top rail have to be?"
+kind = "ambiguous"
+ask = true
+expected_sections = ["1926.502(b)(1)", "1926.451(g)(4)", "1926.1052(c)(3)"]
+key_facts = ["42 inches|42 in", "38 inches|38 in", "36 inches|36 in"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "It is for a scaffold."
+kind = "answerable"
+expected_sections = ["1926.451(g)(4)"]
+key_facts = ["38 inches|38 in", "45 inches|45 in"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "inspection-vague-reply"
+split = "dev"
+notes = "it must ask; the user does not know, so it must not ask again: it answers with every case"
+
+[[case.turn]]
+text = "How often does the fall protection have to be inspected?"
+kind = "ambiguous"
+ask = true
+expected_sections = ["1926.502(d)(21)", "1926.502(c)(5)"]
+key_facts = ["prior to each use", "once a week"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "I don't know, I just need to know."
+kind = "ambiguous"
+expected_sections = ["1926.502(d)(21)", "1926.502(c)(5)"]
+key_facts = ["prior to each use", "once a week"]
+must_use = ["search_rules"]
+
+[[case]]
+id = "load-ask"
+split = "test"
+notes = "the load that must be held depends on the part (scaffold parts 4 times, suspension ropes 6 times): it must ask, then answer for the part the user names"
+
+[[case.turn]]
+text = "How many times the intended load does it have to hold?"
+kind = "ambiguous"
+ask = true
+expected_sections = ["1926.451(a)(1)", "1926.451(a)(3)"]
+key_facts = ["4 times", "6 times"]
+must_use = ["search_rules"]
+
+[[case.turn]]
+text = "I mean the rope of a suspension scaffold."
+kind = "answerable"
+expected_sections = ["1926.451(a)(3)"]
+key_facts = ["6 times"]
+must_use = ["search_rules"]

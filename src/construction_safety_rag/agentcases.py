@@ -20,7 +20,7 @@ from construction_safety_rag.evalset import (
 )
 
 TOOL_NAMES = tuple(tool["function"]["name"] for tool in TOOLS)
-_TURN_FIELDS = {"text", "kind", "expected_sections", "key_facts", "must_use"}
+_TURN_FIELDS = {"text", "kind", "expected_sections", "key_facts", "must_use", "ask"}
 _CASE_FIELDS = {"id", "split", "notes", "turn"}
 
 
@@ -31,6 +31,7 @@ class Turn:
     expected_sections: tuple[str, ...] = ()
     key_facts: tuple[str, ...] = ()
     must_use: tuple[str, ...] = ()  # tools the agent must have called to answer this turn
+    ask: bool = False  # the agent must ask the user which case they mean, not answer (ambiguous)
 
 
 @dataclass(frozen=True)
@@ -60,12 +61,18 @@ def _turn(table: object, label: str, number: int) -> Turn:
             raise EvalSetError(f"case {label}, turn {number}: {name!r} is missing or empty")
     if table["kind"] not in KINDS:
         raise EvalSetError(f"case {label}, turn {number}: kind must be one of {', '.join(KINDS)}")
+    ask = table.get("ask", False)
+    if not isinstance(ask, bool):
+        raise EvalSetError(f"case {label}, turn {number}: 'ask' must be true or false")
+    if ask and table["kind"] != "ambiguous":
+        raise EvalSetError(f"case {label}, turn {number}: only an ambiguous turn can have ask")
     return Turn(
         text=str(table["text"]).strip(),
         kind=str(table["kind"]),
         expected_sections=_strings(table, "expected_sections", label),
         key_facts=_strings(table, "key_facts", label),
         must_use=_strings(table, "must_use", label),
+        ask=ask,
     )
 
 

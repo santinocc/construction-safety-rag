@@ -317,24 +317,93 @@ def names(tools: Sequence[Mapping[str, Any]]) -> list[str]:
     return [tool["function"]["name"] for tool in tools]
 
 
-def test_the_last_step_offers_only_the_answer_tool_and_says_so() -> None:
+def test_the_last_step_offers_only_the_ending_tools_and_says_so() -> None:
     chat = FakeChat(calls(search()), calls(search()), calls(answer_call(citations=())))
 
     result = run_agent("How high?", chat, box(), max_steps=3)
 
     assert result.answer.answered
     assert [names(tools) for tools in chat.tools] == [
-        ["search_rules", "open_section", "answer"],
-        ["search_rules", "open_section", "answer"],
-        ["answer"],
+        ["search_rules", "open_section", "answer", "ask_user"],
+        ["search_rules", "open_section", "answer", "ask_user"],
+        ["answer", "ask_user"],
     ]
     assert chat.seen[-1][-1] == {"role": "user", "content": LAST_STEP_HINT}
     assert all(LAST_STEP_HINT not in str(messages) for messages in chat.seen[:-1])
 
 
-def test_with_one_step_only_the_answer_tool_is_offered_at_once() -> None:
+def test_with_one_step_only_the_ending_tools_are_offered_at_once() -> None:
     chat = FakeChat(calls(answer_call(citations=())))
 
     run_agent("How high?", chat, box(), max_steps=1)
 
-    assert [names(tools) for tools in chat.tools] == [["answer"]]
+    assert [names(tools) for tools in chat.tools] == [["answer", "ask_user"]]
+
+
+# ask_user
+
+
+def ask_call(
+    question: str = "On a scaffold, at an edge or on a ladder?", id: str = "q1"
+) -> ToolCall:
+    return ToolCall(id, "ask_user", json.dumps({"question": question}))
+
+
+def test_a_call_to_ask_user_ends_the_turn_with_the_question() -> None:
+    chat = FakeChat(calls(search()), calls(ask_call()))
+
+    result = run_agent("At what height do I need fall protection?", chat, box())
+
+    assert result == AgentResult(
+        Answer(False, "On a scaffold, at an edge or on a ladder?", ()),
+        2,
+        ("search_rules", "ask_user"),
+        asked=True,
+    )
+
+
+def test_an_ask_can_be_the_first_thing_the_agent_does() -> None:
+    result = run_agent("How high?", FakeChat(calls(ask_call())), box())
+
+    assert result.asked
+    assert result.steps == 1
+
+
+def test_an_answer_is_not_an_ask() -> None:
+    result = run_agent("How high?", FakeChat(calls(answer_call())), box())
+
+    assert not result.asked
+
+
+def test_an_ask_without_a_question_goes_back_to_the_model() -> None:
+    empty = ToolCall("q1", "ask_user", json.dumps({"question": "  "}))
+    chat = FakeChat(calls(empty), calls(answer_call()))
+
+    result = run_agent("How high?", chat, box())
+
+    assert not result.asked
+    assert result.answer.answered
+    assert chat.seen[1][-1]["content"] == "error: ask_user needs 'question', a non-empty text"
+
+
+def test_an_ask_that_is_not_json_goes_back_to_the_model() -> None:
+    broken = ToolCall("q1", "ask_user", "not json")
+    chat = FakeChat(calls(broken), calls(ask_call()))
+
+    result = run_agent("How high?", chat, box())
+
+    assert result.asked
+    assert chat.seen[1][-1]["content"] == "error: the arguments of ask_user are not valid JSON"
+
+
+def test_the_question_is_remembered_as_the_assistant_message() -> None:
+    from construction_safety_rag.memory import remember
+
+    result = run_agent("How high?", FakeChat(calls(ask_call())), box())
+
+    history = remember([], "How high?", result.answer, 4)
+
+    assert history[-1] == {
+        "role": "assistant",
+        "content": "On a scaffold, at an edge or on a ladder?",
+    }

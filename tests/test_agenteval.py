@@ -227,6 +227,42 @@ def test_a_turn_is_rebuilt_from_its_trace_line(tmp_path: Path) -> None:
     assert (rebuilt.number, rebuilt.model_calls, rebuilt.tokens) == (2, 2, 200)
 
 
+def test_an_ask_is_kept_in_the_trace_and_the_memory_goes_on(tmp_path: Path) -> None:
+    asking = Turn("At what height do I need fall protection?", "ambiguous", ask=True)
+    case = Case("height", "dev", (asking, RAIL))
+    ask = ToolCall("q1", "ask_user", json.dumps({"question": "At an edge or on a scaffold?"}))
+    script = Script(
+        ChatReply("", (ask,)),
+        ChatReply("", (search("top rail"),)),
+        ChatReply("", (final("42 inches.", ["1926.502(b)(1)"]),)),
+    )
+
+    first, second = run_case(case, chat_for(tmp_path, script), INDEX, None)
+
+    assert first.result.asked and not second.result.asked
+    assert script.seen[1][1:3] == [
+        {"role": "user", "content": asking.text},
+        {"role": "assistant", "content": "At an edge or on a scaffold?"},
+    ]
+    record = json.loads(json.dumps(trace_record(first, "bm25", "m")))
+    assert record["asked"] is True
+    assert run_from_record(record, {"height": case}).result == first.result
+
+
+def test_a_trace_line_from_before_asking_existed_is_not_an_ask(tmp_path: Path) -> None:
+    case = Case("rails", "dev", (RAIL,))
+    (run,) = run_case(
+        case,
+        chat_for(tmp_path, Script(ChatReply("", (final("x", [], answered=False),)))),
+        INDEX,
+        None,
+    )
+    record = json.loads(json.dumps(trace_record(run, "bm25", "m")))
+    del record["asked"]
+
+    assert not run_from_record(record, {"rails": case}).result.asked
+
+
 def test_a_trace_line_of_an_unknown_case_is_an_error(tmp_path: Path) -> None:
     case = Case("rails", "dev", (RAIL,))
     (run,) = run_case(

@@ -107,11 +107,32 @@ def test_a_file_that_is_not_toml_is_an_error(tmp_path: Path) -> None:
             "tool = 1\n",
             "turn 1: unknown field 'tool'",
         ),
+        (
+            '[[case]]\nid = "a"\nsplit = "dev"\n[[case.turn]]\ntext = "x"\nkind = "ambiguous"\n'
+            'ask = "yes"\n',
+            "'ask' must be true or false",
+        ),
+        (
+            '[[case]]\nid = "a"\nsplit = "dev"\n[[case.turn]]\ntext = "x"\nkind = "answerable"\n'
+            "ask = true\n",
+            "only an ambiguous turn can have ask",
+        ),
     ],
 )
 def test_a_case_that_is_not_in_the_format_is_named(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(EvalSetError, match=message):
         load_cases(write(tmp_path, text))
+
+
+def test_a_turn_can_say_that_the_agent_must_ask(tmp_path: Path) -> None:
+    text = (
+        '[[case]]\nid = "a"\nsplit = "dev"\n[[case.turn]]\ntext = "x"\nkind = "ambiguous"\n'
+        'ask = true\n[[case.turn]]\ntext = "y"\nkind = "ambiguous"\n'
+    )
+
+    (case,) = load_cases(write(tmp_path, text))
+
+    assert [turn.ask for turn in case.turns] == [True, False]
 
 
 # check_cases
@@ -160,6 +181,10 @@ def test_the_cases_file_of_the_project_is_valid() -> None:
     known = known_sections(load_sections(Path("data/ecfr"), "2026-12-01"))
 
     assert check_cases(cases, known) == []
-    assert len(cases) == 12
+    assert len(cases) == 15
     assert {case.split for case in cases} == {"dev", "test"}
-    assert sum(case.split == "dev" for case in cases) == 8
+    assert sum(case.split == "dev" for case in cases) == 10
+    # the turns where the agent must ask, each with a turn after it that gives the case
+    for case in cases:
+        for number, turn in enumerate(case.turns, start=1):
+            assert not turn.ask or number < len(case.turns)

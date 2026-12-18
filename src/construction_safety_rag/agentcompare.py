@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Sequence
 
 from construction_safety_rag.agenteval import TurnRun
+from construction_safety_rag.agentmetrics import decision_right, outcome
 from construction_safety_rag.answer import Retriever, hit_gate
 from construction_safety_rag.answermetrics import expected_cited, facts_found, refusal_correct
 from construction_safety_rag.bm25 import Index
@@ -55,15 +56,17 @@ def format_side_by_side(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) ->
     """The agent and the plain pipeline on the same turns, as counts with their 95% intervals.
 
     `agent` and `plain` have the same turns in the same order. The facts and the sections are
-    counted over the turns the text covers only, and the decision is right when the turn is
-    answered if the text covers it and refused if it does not. The cost is what this run spent:
+    counted over the turns the text covers only (not the turns where the agent had to ask), and
+    the decision is right when the agent asks if the turn says so, else answers if the text covers
+    it and refuses if it does not. The plain pipeline cannot ask: it is right on a turn where the
+    agent must ask when it answers. The cost is what this run spent:
     an answer from the cache counts 0.
     """
     pairs = list(zip(agent, plain, strict=True))
-    covered = [(run, other) for run, other in pairs if run.turn.kind in COVERED]
-    right_agent = sum(
-        refusal_correct(run.turn.kind, run.result.answer.answered) for run, _ in pairs
-    )
+    covered = [
+        (run, other) for run, other in pairs if run.turn.kind in COVERED and not run.turn.ask
+    ]
+    right_agent = sum(decision_right(run.turn, run.result) for run, _ in pairs)
     right_plain = sum(refusal_correct(run.turn.kind, other.answer.answered) for run, other in pairs)
     facts_agent = sum(
         facts_found(run.result.answer.text, run.turn.key_facts) == len(run.turn.key_facts)
@@ -104,10 +107,9 @@ def format_side_by_side(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) ->
     )
 
 
-def _outcome(kind: str, answered: bool) -> str:
-    """ "answered ok", "refused WRONG" and so on: what was done, and whether it was right."""
-    done = "answered" if answered else "refused"
-    return f"{done} {'ok' if refusal_correct(kind, answered) else 'WRONG'}"
+def _outcome(done: str, right: bool) -> str:
+    """ "answered ok", "asked WRONG" and so on: what was done, and whether it was right."""
+    return f"{done} {'ok' if right else 'WRONG'}"
 
 
 def format_turn_by_turn(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) -> str:
@@ -120,9 +122,10 @@ def format_turn_by_turn(agent: Sequence[TurnRun], plain: Sequence[AnswerRun]) ->
     for run, other in zip(agent, plain, strict=True):
         kind = run.turn.kind
         gate = " (gate)" if not other.called_model else ""
+        plain_done = "answered" if other.answer.answered else "refused"
         lines.append(
             f"{f'{run.case}#{run.number}':<{width}}  {kind:<11}"
-            f"  agent {_outcome(kind, run.result.answer.answered):<15}"
-            f"  plain {_outcome(kind, other.answer.answered)}{gate}"
+            f"  agent {_outcome(outcome(run.result), decision_right(run.turn, run.result)):<15}"
+            f"  plain {_outcome(plain_done, refusal_correct(kind, other.answer.answered))}{gate}"
         )
     return "\n".join(lines)

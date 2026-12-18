@@ -1,7 +1,11 @@
 from construction_safety_rag.agent import AgentResult
 from construction_safety_rag.agentcases import Turn
 from construction_safety_rag.agenteval import TurnRun
-from construction_safety_rag.agentreport import format_agent_summary, format_turns
+from construction_safety_rag.agentreport import (
+    format_agent_summary,
+    format_ask_lines,
+    format_turns,
+)
 from construction_safety_rag.answer import Answer
 
 COVERED = Turn("a?", "answerable", ("1926.501(b)(1)",), ("6 feet",), ("search_rules",))
@@ -99,3 +103,75 @@ def test_the_summary_gives_the_mean_steps_and_the_cost() -> None:
 
 def test_a_summary_of_no_runs_does_not_fail() -> None:
     assert "agent run: 0 turns in 0 cases" in format_agent_summary([])
+
+
+# asking
+
+ASKING = Turn("c?", "ambiguous", ("a", "b"), ("x", "y"), ("search_rules",), ask=True)
+
+
+def make_ask(turn: Turn = ASKING, text: str = "Which case?", number: int = 1) -> TurnRun:
+    return TurnRun(
+        "height",
+        number,
+        turn,
+        AgentResult(Answer(False, text, ()), 2, ("search_rules", "ask_user"), asked=True),
+        2,
+        0,
+        1000,
+        1.0,
+    )
+
+
+def test_a_turn_that_ended_in_a_question_says_asked_and_has_no_facts_to_count() -> None:
+    line = format_turns([make_ask()])
+
+    assert " asked " in line
+    assert "facts" not in line
+
+
+def test_a_turn_where_the_agent_had_to_ask_is_not_counted_in_facts_or_sections() -> None:
+    summary = format_agent_summary([make_ask(), make_run(number=2)])
+
+    assert "every key fact found (covered turns): 1/1" in summary
+    assert "every expected section cited (covered turns): 1/1" in summary
+
+
+def test_the_ask_lines_count_the_asks_where_they_were_needed_and_where_they_were_not() -> None:
+    runs = [
+        make_ask(number=1),  # had to ask, asked
+        make_ask(ASKING, number=2),  # had to ask, asked
+        make_run(number=3),  # answered
+        make_ask(COVERED, number=4),  # asked about a covered question: too many
+        make_run(UNCOVERED, answered=False, text="no", citations=(), number=5),
+        make_ask(UNCOVERED, number=6),  # asked instead of refusing
+    ]
+
+    assert format_ask_lines(runs) == [
+        "  asked when it had to: 2/2 (34%-100%)",
+        "  asked when it should not: 2/4 (15%-85%)",
+        "  asked on turns the text does not cover: 1/2 (9%-91%)",
+    ]
+
+
+def test_without_turns_that_must_ask_that_line_is_left_out() -> None:
+    lines = format_ask_lines([make_run(), make_run(UNCOVERED, answered=False, citations=())])
+
+    assert lines == [
+        "  asked when it should not: 0/2 (0%-66%)",
+        "  asked on turns the text does not cover: 0/1 (0%-79%)",
+    ]
+
+
+def test_the_ask_lines_of_no_turns_do_not_fail() -> None:
+    assert format_ask_lines([]) == [
+        "  asked when it should not: 0/0 (0%-100%)",
+        "  asked on turns the text does not cover: 0/0 (0%-100%)",
+    ]
+
+
+def test_the_summary_shows_the_ask_lines_after_the_behaviour_line() -> None:
+    lines = format_agent_summary([make_run()]).splitlines()
+
+    assert lines[1].startswith("  turns without behaviour problems")
+    assert lines[2] == "  asked when it should not: 0/1 (0%-79%)"

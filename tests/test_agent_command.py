@@ -156,3 +156,40 @@ def test_a_missing_key_is_an_error_before_any_question(
 
     assert cli.main([*command(tmp_path), QUESTION]) == 1
     assert "GROQ_API_KEY is not set" in capsys.readouterr().err
+
+
+def test_a_question_for_the_user_is_shown_and_the_reply_is_understood_in_the_next_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ask = ToolCall("q1", "ask_user", json.dumps({"question": "At an edge or on a scaffold?"}))
+    fake = FakeGroq(
+        ChatReply("", (ask,)),
+        ChatReply("", (final("10 feet.", []),)),
+    )
+    use(monkeypatch, fake)
+    typed = iter(["At what height do I need fall protection?", "On a scaffold"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed, ""))
+
+    cli.main(command(tmp_path))
+
+    out = capsys.readouterr().out
+    assert out.startswith("? At an edge or on a scaffold?\n")
+    second = [message["content"] for message in fake.seen[1]][1:]
+    assert second == [
+        "At what height do I need fall protection?",
+        "At an edge or on a scaffold?",
+        "On a scaffold",
+    ]
+    assert "Educational only" not in out.split("10 feet.")[0]
+
+
+def test_an_ask_is_not_a_problem_and_exits_with_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ask = ToolCall("q1", "ask_user", json.dumps({"question": "Which case?"}))
+    use(monkeypatch, FakeGroq(ChatReply("", (ask,))))
+
+    code = cli.main([*command(tmp_path), QUESTION])
+
+    assert code == 0
+    assert capsys.readouterr().err == ""

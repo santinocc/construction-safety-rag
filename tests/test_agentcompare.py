@@ -165,3 +165,47 @@ def test_each_turn_shows_what_both_sides_did() -> None:
 
 def test_no_turns_give_no_lines() -> None:
     assert format_turn_by_turn([], []) == ""
+
+
+# asking
+
+ASKING = Turn("At what height?", "ambiguous", ("a", "b"), ("x", "y"), ("search_rules",), ask=True)
+
+
+def ask_run(number: int = 1) -> TurnRun:
+    result = AgentResult(Answer(False, "Which case?", ()), 2, ("ask_user",), asked=True)
+    return TurnRun("case", number, ASKING, result, 2, 0, 1000, 1.0)
+
+
+def test_asking_when_the_turn_says_ask_is_a_right_decision_and_is_not_counted_in_facts() -> None:
+    agent = [ask_run(), agent_run(number=2)]
+    plain = [plain_run(ASKING), plain_run()]
+
+    text = format_side_by_side(agent, plain)
+
+    assert "decision right: agent 2/2 (34%-100%), plain 2/2 (34%-100%)" in text
+    assert "every key fact found (covered turns): agent 1/1" in text
+
+
+def test_the_turn_by_turn_line_says_asked_for_an_ask() -> None:
+    lines = format_turn_by_turn([ask_run()], [plain_run(ASKING)]).splitlines()
+
+    assert "agent asked ok" in lines[0]
+    assert "plain answered ok" in lines[0]
+
+
+def test_asking_on_a_turn_that_did_not_say_ask_is_wrong() -> None:
+    wrong = TurnRun(
+        "case",
+        1,
+        UNCOVERED,
+        AgentResult(Answer(False, "Which?", ()), 1, ("ask_user",), asked=True),
+        1,
+        0,
+        100,
+        1.0,
+    )
+
+    line = format_turn_by_turn([wrong], [plain_run(UNCOVERED, answered=False)])
+
+    assert "agent asked WRONG" in line

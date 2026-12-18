@@ -903,7 +903,10 @@ def run_agent_chat(
         except LLMError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-        show_answer(result.answer)
+        if result.asked:
+            print(f"? {result.answer.text}")
+        else:
+            show_answer(result.answer)
         if verbose:
             used = ", ".join(result.tools) or "no tools"
             print(f"[{result.steps} model calls: {used}]", file=sys.stderr)

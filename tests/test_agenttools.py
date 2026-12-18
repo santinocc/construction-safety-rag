@@ -29,7 +29,7 @@ def box() -> ToolBox:
 def test_the_tools_are_described_for_the_model() -> None:
     names = [tool["function"]["name"] for tool in TOOLS]
 
-    assert names == ["search_rules", "open_section", "answer"]
+    assert names == ["search_rules", "open_section", "answer", "ask_user"]
     for tool in TOOLS:
         assert tool["function"]["parameters"]["additionalProperties"] is False
 

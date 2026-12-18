@@ -86,6 +86,7 @@ def trace_record(run: TurnRun, retrieval: str, model: str) -> dict[str, object]:
         "retrieval": retrieval,
         "model": model,
         "answered": answer.answered,
+        "asked": run.result.asked,
         "answer": answer.text,
         "citations": list(answer.citations),
         "problems": list(answer.problems),
@@ -116,7 +117,9 @@ def run_from_record(record: Mapping[str, Any], cases: Mapping[str, Case]) -> Tur
         case=case.id,
         number=number,
         turn=case.turns[number - 1],
-        result=AgentResult(answer, int(record["steps"]), tuple(record["tools"])),
+        result=AgentResult(
+            answer, int(record["steps"]), tuple(record["tools"]), bool(record.get("asked", False))
+        ),
         model_calls=int(record["model_calls"]),
         cached_calls=int(record["cached_calls"]),
         tokens=int(record["tokens"]),

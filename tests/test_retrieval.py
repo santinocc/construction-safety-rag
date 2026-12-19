@@ -135,3 +135,23 @@ def test_with_nothing_stored_the_words_alone_decide(connection: db.Connection) -
     hits = hybrid_search("alpha", index, connection, StubEmbedder(padded(1, 0)), top_k=3)
 
     assert paths(hits) == ["B", "K"]
+
+
+# jurisdictions
+
+
+def test_a_search_reads_only_the_chunks_of_its_jurisdiction(connection: db.Connection) -> None:
+    load(connection)
+    japanese = chunk("第518条第1項", "高さ二メートル以上の箇所")
+    db.replace_chunks(connection, [japanese], [padded(1, 0)], jurisdiction="JP")
+    embedder = StubEmbedder(padded(1, 0))
+
+    us_hits = vector_search("alpha", connection, embedder, top_k=10)
+    jp_hits = vector_search("高さ", connection, embedder, top_k=10, jurisdiction="JP")
+    hybrid = hybrid_search(
+        "高さ", Index([japanese]), connection, embedder, top_k=10, jurisdiction="JP"
+    )
+
+    assert paths(us_hits) == ["V", "B", "K"]
+    assert paths(jp_hits) == ["第518条第1項"]
+    assert paths(hybrid) == ["第518条第1項"]

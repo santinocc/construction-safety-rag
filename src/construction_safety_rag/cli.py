@@ -39,6 +39,9 @@ from construction_safety_rag.answerreport import (
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.chunks import build_chunks, passage_text
 from construction_safety_rag.config import load_dotenv
+from construction_safety_rag.elaws import SOURCE as ELAWS_SOURCE
+from construction_safety_rag.elaws import fetch as fetch_elaws
+from construction_safety_rag.elaws import make_client as elaws_client
 from construction_safety_rag.embeddings import (
     DEFAULT_TABLE,
     Embedder,
@@ -71,6 +74,7 @@ from construction_safety_rag.evalset import (
     known_sections,
     load_questions,
 )
+from construction_safety_rag.jurisdictions import JURISDICTIONS, US, Jurisdiction
 from construction_safety_rag.llm import LLM, GroqClient, LLMError, groq_from_env
 from construction_safety_rag.llmcache import CachedChat, CachedLLM
 from construction_safety_rag.memory import remember
@@ -95,31 +99,26 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
 
     fetch = commands.add_parser(
-        "fetch", help="download the regulations from the eCFR (the saved copy is in data/ecfr)"
+        "fetch",
+        help="download the rules: the eCFR (saved in data/ecfr), or with --jurisdiction jp "
+        "e-Gov (saved in data/elaws)",
     )
-    fetch.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    fetch.add_argument("--directory", type=Path, default=Path("data/ecfr"), help="where to save it")
+    add_jurisdiction(fetch)
+    fetch.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    fetch.add_argument("--directory", type=Path, help="where to save it")
 
     sections = commands.add_parser("sections", help="list the sections, or print one of them")
     sections.add_argument("section", nargs="?", help="a section to print, such as 1926.501")
-    sections.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    sections.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    add_jurisdiction(sections)
+    sections.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    sections.add_argument("--directory", type=Path, help="where the text was saved")
 
     index = commands.add_parser(
         "index", help="embed the chunks and store them in the database (start it first)"
     )
-    index.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    index.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    add_jurisdiction(index)
+    index.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    index.add_argument("--directory", type=Path, help="where the text was saved")
 
     check = commands.add_parser("eval-check", help="check the file of evaluation questions")
     check.add_argument(
@@ -402,15 +401,36 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run_fetch(date: str, directory: Path) -> int:
-    with ecfr.make_client() as client:
-        for path in ecfr.fetch_all(client, directory, date):
-            print(f"saved {path}")
+def add_jurisdiction(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--jurisdiction",
+        choices=sorted(JURISDICTIONS),
+        default=US.name,
+        help="us: OSHA 29 CFR 1926 (English); jp: 労働安全衛生規則 (Japanese) "
+        "(default: %(default)s)",
+    )
+
+
+def run_fetch(date: str | None, directory: Path | None, jurisdiction: Jurisdiction = US) -> int:
+    if jurisdiction.code == US.code:
+        with ecfr.make_client() as client:
+            for path in ecfr.fetch_all(client, directory or US.directory, date or US.date):
+                print(f"saved {path}")
+        return 0
+    with elaws_client() as client:
+        path = fetch_elaws(client, directory or jurisdiction.directory, date or jurisdiction.date)
+    print(f"saved {path}")
+    print(f"source: {ELAWS_SOURCE}")
     return 0
 
 
-def run_sections(section: str | None, date: str, directory: Path) -> int:
-    sections = load_sections(directory, date)
+def run_sections(
+    section: str | None,
+    date: str | None,
+    directory: Path | None,
+    jurisdiction: Jurisdiction = US,
+) -> int:
+    sections = jurisdiction.sections(directory, date)
     if section is None:
         for found in sections:
             print(f"{found.id}  {found.heading}  ({len(found.paragraphs)} paragraphs)")
@@ -645,9 +665,9 @@ def make_connection() -> db.Connection:
     return db.connect(db.database_url())
 
 
-def run_index(date: str, directory: Path) -> int:
+def run_index(date: str | None, directory: Path | None, jurisdiction: Jurisdiction = US) -> int:
     try:
-        chunks = build_chunks(load_sections(directory, date))
+        chunks = jurisdiction.chunks(directory, date)
         connection = make_connection()  # first, so that a database that is down fails fast
         spec = make_spec()
         embedder = make_embedder()
@@ -657,11 +677,18 @@ def run_index(date: str, directory: Path) -> int:
         )
         vectors = embedder.embed_passages([passage_text(chunk) for chunk in chunks])
         db.create_schema(connection, spec.table, spec.dimensions)
-        db.replace_chunks(connection, chunks, vectors, table=spec.table, dimensions=spec.dimensions)
+        db.replace_chunks(
+            connection,
+            chunks,
+            vectors,
+            jurisdiction=jurisdiction.code,
+            table=spec.table,
+            dimensions=spec.dimensions,
+        )
     except (db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    print(f"stored {len(chunks)} chunks in the table {spec.table!r}")
+    print(f"stored {len(chunks)} {jurisdiction.code} chunks in the table {spec.table!r}")
     return 0
 
 
@@ -695,24 +722,33 @@ def make_llm() -> LLM:
     return groq_from_env()
 
 
-def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index, Retriever | None]:
+def prepare_retrieval(
+    retrieval: str, date: str | None, directory: Path | None, jurisdiction: Jurisdiction = US
+) -> tuple[Index, Retriever | None]:
     """The index of chunks and the function that finds them, for one way of searching.
 
-    `bm25` needs only the saved text. The other two read the chunks from the database, the same
-    ones that have vectors, so that both searches speak about the same chunks.
+    `bm25` needs only the saved text. The other ways read the chunks of the jurisdiction from the
+    database, the same ones that have vectors, so that both searches speak about the same chunks.
+    The reranker reads English only, so `rerank` is for the US rules.
     """
     if retrieval == "bm25":
-        return Index(build_chunks(load_sections(directory, date))), None
+        return jurisdiction.index(jurisdiction.chunks(directory, date)), None
+    if retrieval == "rerank" and jurisdiction.code != US.code:
+        raise db.DatabaseError("the reranker reads English only: use bm25, vector or hybrid")
     connection = make_connection()
     table = make_spec().table
-    chunks = db.load_chunks(connection, table=table)
+    chunks = db.load_chunks(connection, jurisdiction=jurisdiction.code, table=table)
     if not chunks:
-        raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
-    index = Index(chunks)
+        raise db.DatabaseError(
+            f"the database has no {jurisdiction.code} chunks: run `uv run csrag index"
+            + ("" if jurisdiction.code == US.code else f" --jurisdiction {jurisdiction.name}")
+            + "` first"
+        )
+    index = jurisdiction.index(chunks)
     embedder = make_embedder()
     if retrieval == "vector":
         return index, lambda question, top_k: vector_search(
-            question, connection, embedder, top_k, table
+            question, connection, embedder, top_k, table, jurisdiction.code
         )
     if retrieval == "rerank":
         reranker = make_reranker()
@@ -720,7 +756,7 @@ def prepare_retrieval(retrieval: str, date: str, directory: Path) -> tuple[Index
             question, index, connection, embedder, reranker, top_k, table=table
         )
     return index, lambda question, top_k: hybrid_search(
-        question, index, connection, embedder, top_k, table=table
+        question, index, connection, embedder, top_k, table=table, jurisdiction=jurisdiction.code
     )
 
 
@@ -921,11 +957,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "fetch":
-        return run_fetch(args.date, args.directory)
+        return run_fetch(args.date, args.directory, JURISDICTIONS[args.jurisdiction])
     if args.command == "sections":
-        return run_sections(args.section, args.date, args.directory)
+        return run_sections(
+            args.section, args.date, args.directory, JURISDICTIONS[args.jurisdiction]
+        )
     if args.command == "index":
-        return run_index(args.date, args.directory)
+        return run_index(args.date, args.directory, JURISDICTIONS[args.jurisdiction])
     if args.command == "eval-check":
         return run_eval_check(args.file, args.date, args.directory)
     if args.command == "eval-retrieval":

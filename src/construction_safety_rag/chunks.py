@@ -17,15 +17,22 @@ from construction_safety_rag.models import Chunk, Section
 # one chunk, a single huge paragraph that is never cut in the middle, is over the limit.
 MAX_CHARS = 1200
 _LABEL = re.compile(r"\([^()]+\)")
+_JAPANESE_PARAGRAPH = re.compile(r"第\d+(?:の\d+)*項")
 
 
 def chunk_key(section_id: str, path: str) -> str:
-    """The path cut to the section and its first two labels.
+    """The path cut to the section and its first two labels, or for Japanese to the 項.
 
     "1926.501(b)(2)(i)" with the section "1926.501" gives "1926.501(b)(2)". A path with fewer
-    labels is returned as it is.
+    labels is returned as it is. A Japanese path (it goes on with 第) is cut after its paragraph:
+    "第563条第1項第2号イ" with the article "第563条" gives "第563条第1項", and an article with one
+    paragraph, cited without 第1項, gives the article: "第518条第2号" gives "第518条".
     """
-    labels = _LABEL.findall(path.removeprefix(section_id))
+    rest = path.removeprefix(section_id)
+    if rest.startswith("第"):
+        paragraph = _JAPANESE_PARAGRAPH.match(rest)
+        return section_id + (paragraph.group() if paragraph else "")
+    labels = _LABEL.findall(rest)
     return section_id + "".join(labels[:2])
 
 
@@ -46,7 +53,7 @@ def split_by_size(texts: Sequence[str], max_chars: int = MAX_CHARS) -> list[list
     return parts
 
 
-def build_chunks(sections: Sequence[Section]) -> list[Chunk]:
+def build_chunks(sections: Sequence[Section], max_chars: int = MAX_CHARS) -> list[Chunk]:
     """Cuts every section into chunks, in the order of the text.
 
     The paragraphs of a section that share a chunk key, one after the other, make a chunk. Their
@@ -56,7 +63,7 @@ def build_chunks(sections: Sequence[Section]) -> list[Chunk]:
     chunks = []
     for section in sections:
         for key, group in groupby(section.paragraphs, key=lambda p: chunk_key(section.id, p.path)):
-            parts = split_by_size([paragraph.text for paragraph in group])
+            parts = split_by_size([paragraph.text for paragraph in group], max_chars)
             for number, part in enumerate(parts, start=1):
                 path = key if len(parts) == 1 else f"{key} (part {number})"
                 chunks.append(

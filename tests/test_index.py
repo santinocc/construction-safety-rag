@@ -40,7 +40,7 @@ def test_the_index_command_stores_every_chunk(
     stored = db.load_chunks(connection)
     assert code == 0
     assert len(stored) > 500
-    assert f"stored {len(stored)} chunks" in capsys.readouterr().out
+    assert f"stored {len(stored)} US chunks" in capsys.readouterr().out
     assert any(chunk.path == "1926.502(b)(1)" for chunk in stored)
 
 
@@ -139,3 +139,23 @@ def test_an_unknown_model_is_an_error_before_anything_is_stored(
 
     assert code == 1
     assert "unknown embedding model" in capsys.readouterr().err
+
+
+def test_the_japanese_rules_are_stored_beside_the_us_ones_without_touching_them(
+    monkeypatch: pytest.MonkeyPatch,
+    connection: db.Connection,
+    fake_embedder: Embedder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    use(monkeypatch, connection, fake_embedder)
+    cli.main(["index"])
+    us_before = db.load_chunks(connection)
+
+    code = cli.main(["index", "--jurisdiction", "jp"])
+
+    japanese = db.load_chunks(connection, jurisdiction="JP")
+    assert code == 0
+    assert len(japanese) == 124
+    assert japanese[0].path == "第355条"
+    assert "stored 124 JP chunks" in capsys.readouterr().out
+    assert db.load_chunks(connection) == us_before

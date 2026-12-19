@@ -1,6 +1,7 @@
 import pytest
 
-from construction_safety_rag.bm25 import K1, B, idf, term_score, tokenize
+from construction_safety_rag.bm25 import K1, B, Index, idf, search, term_score, tokenize
+from construction_safety_rag.models import Chunk
 
 
 @pytest.mark.parametrize(
@@ -78,3 +79,21 @@ def test_with_k1_zero_a_word_counts_once_however_often_it_appears() -> None:
 
 def test_the_defaults_are_the_usual_ones() -> None:
     assert (K1, B) == (1.5, 0.75)
+
+
+def test_an_index_cuts_the_chunks_and_the_questions_with_the_tokenizer_it_was_given() -> None:
+    from construction_safety_rag.japanese import tokenize as japanese
+
+    chunks = [
+        Chunk(path="第518条第1項", section_id="第518条", heading="作業床の設置等", subpart="墜落等",
+              text="高さが二メートル以上の箇所で作業を行う場合"),
+        Chunk(path="第552条第1項", section_id="第552条", heading="架設通路", subpart="通路等",
+              text="勾配は、三十度以下とすること。"),
+    ]  # fmt: skip
+
+    english = search(Index(chunks), "架設通路の勾配", 2)
+    bigrams = search(Index(chunks, tokenizer=japanese), "架設通路の勾配", 2)
+
+    assert english == []  # the whole question is one "word" that no chunk has
+    assert [hit.chunk.path for hit in bigrams] == ["第552条第1項"]
+    assert search(Index(chunks, tokenizer=japanese), "2メートル", 1)[0].chunk.path == "第518条第1項"

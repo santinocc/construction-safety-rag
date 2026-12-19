@@ -17,9 +17,11 @@ def vector_search(
     embedder: Embedder,
     top_k: int = TOP_K,
     table: str = DEFAULT_TABLE,
+    jurisdiction: str = db.JURISDICTION,
 ) -> list[Hit]:
-    """The chunks closest in meaning to the question, by the vectors in the `table`."""
-    return db.nearest(connection, embedder.embed_query(question), top_k, table=table)
+    """The chunks of a jurisdiction closest in meaning to the question, by the `table` vectors."""
+    query = embedder.embed_query(question)
+    return db.nearest(connection, query, top_k, jurisdiction=jurisdiction, table=table)
 
 
 def hybrid_search(
@@ -30,6 +32,7 @@ def hybrid_search(
     top_k: int = TOP_K,
     pool: int = POOL,
     table: str = DEFAULT_TABLE,
+    jurisdiction: str = db.JURISDICTION,
 ) -> list[Hit]:
     """The best `top_k` chunks by the words (BM25) and the meaning (vectors) together.
 
@@ -37,5 +40,6 @@ def hybrid_search(
     that both lists like comes first, and one that only a list likes can still make it.
     """
     keyword_hits = search(index, question, pool)
-    vector_hits = db.nearest(connection, embedder.embed_query(question), pool, table=table)
+    query = embedder.embed_query(question)
+    vector_hits = db.nearest(connection, query, pool, jurisdiction=jurisdiction, table=table)
     return rrf([keyword_hits, vector_hits])[:top_k]

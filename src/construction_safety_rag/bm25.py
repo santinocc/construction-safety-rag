@@ -8,7 +8,7 @@ long document is held back a little, because it has more chances to contain the 
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from construction_safety_rag.models import Chunk
@@ -66,12 +66,19 @@ class Index:
     cutting into chunks took away from short chunks.
     """
 
-    def __init__(self, chunks: Sequence[Chunk], k1: float = K1, b: float = B) -> None:
+    def __init__(
+        self,
+        chunks: Sequence[Chunk],
+        k1: float = K1,
+        b: float = B,
+        tokenizer: Callable[[str], list[str]] = tokenize,
+    ) -> None:
         self.chunks = list(chunks)
         self.k1 = k1
         self.b = b
+        self.tokenize = tokenizer  # the chunks and the questions are cut the same way
         # For each chunk, how many times each word appears in it.
-        self.counts = [Counter(tokenize(f"{chunk.heading}\n{chunk.text}")) for chunk in chunks]
+        self.counts = [Counter(tokenizer(f"{chunk.heading}\n{chunk.text}")) for chunk in chunks]
         self.lengths = [sum(counts.values()) for counts in self.counts]
         self.average_length = sum(self.lengths) / len(self.lengths) if self.lengths else 0.0
         # For each word, in how many chunks it appears.
@@ -84,7 +91,7 @@ class Index:
         words, of idf(word) * term_score(word in that chunk). A word the chunk does not contain
         adds nothing.
         """
-        words = dict.fromkeys(tokenize(query))
+        words = dict.fromkeys(self.tokenize(query))
         total = len(self.chunks)
         result = []
         for counts, length in zip(self.counts, self.lengths, strict=True):

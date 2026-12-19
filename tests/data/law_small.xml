@@ -1,0 +1,25 @@
+<Law><LawBody><MainProvision>
+<Part Num="1"><Chapter Num="10"><Section Num="2"><Article Num="1"><ArticleTitle>第一条</ArticleTitle>
+<Paragraph Num="1"><ParagraphNum/><ParagraphSentence><Sentence>別の編。</Sentence>
+</ParagraphSentence></Paragraph></Article></Section></Chapter></Part>
+<Part Num="2"><Chapter Num="10"><Section Num="2">
+<Article Num="563"><ArticleCaption>（作業床）</ArticleCaption><ArticleTitle>第五百六十三条</ArticleTitle>
+<Paragraph Num="1"><ParagraphNum/><ParagraphSentence><Sentence>高さ二メートル以上の<Ruby>箇所<Rt>かしよ</Rt></Ruby>には作業床を設ける。</Sentence></ParagraphSentence>
+<Item Num="2"><ItemTitle>二</ItemTitle><ItemSentence><Sentence>幅等は次による。</Sentence></ItemSentence>
+<Subitem1 Num="1"><Subitem1Title>イ</Subitem1Title><Subitem1Sentence><Sentence>幅は、四十センチメートル以上とすること。</Sentence></Subitem1Sentence>
+<Subitem2 Num="1"><Subitem2Title>（１）</Subitem2Title><Subitem2Sentence><Sentence>細目。</Sentence></Subitem2Sentence></Subitem2>
+</Subitem1></Item>
+<Item Num="3"><ItemTitle>三</ItemTitle><ItemSentence><Column><Sentence>わく組足場</Sentence></Column><Column><Sentence>手すりわく</Sentence></Column></ItemSentence>
+<TableStruct><Table><TableRow><TableColumn><Sentence>木材</Sentence></TableColumn><TableColumn><Sentence>一、三二〇</Sentence></TableColumn></TableRow></Table></TableStruct>
+</Item></Paragraph>
+<Paragraph Num="2"><ParagraphNum>２</ParagraphNum><ParagraphSentence><Sentence>前項の例外。</Sentence></ParagraphSentence></Paragraph>
+</Article>
+<Article Num="563_2"><ArticleTitle>第五百六十三条の二</ArticleTitle>
+<Paragraph Num="1"><ParagraphNum/><ParagraphSentence><Sentence>一つだけの項。</Sentence></ParagraphSentence>
+<Item Num="1"><ItemTitle>一</ItemTitle><ItemSentence><Sentence>号。</Sentence></ItemSentence></Item></Paragraph>
+</Article>
+<Article Num="564"><ArticleTitle>第五百六十四条</ArticleTitle>
+<Paragraph Num="1"><ParagraphNum/><ParagraphSentence><Sentence>削除</Sentence></ParagraphSentence></Paragraph>
+</Article>
+</Section></Chapter></Part>
+</MainProvision></LawBody></Law>

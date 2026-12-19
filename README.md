@@ -51,6 +51,10 @@ Not done yet:
 
 The text is the eCFR as it was on **2026-12-01**, saved in `data/ecfr/2026-12-01/` (one XML file per subpart). It is a work of the US government, and keeping it in the repository means the evaluation later runs on a text that does not change. `uv run csrag fetch` downloads it again.
 
+For Stage 7 (in progress) the Japanese rules are saved in `data/elaws/2026-12-01/347M50002000032.json`: 労働安全衛生規則 (昭和四十七年労働省令第三十二号) as it was on 2026-12-01, the answer of the e-Gov 法令検索 API (version 2), 5.8 MB because it holds the whole rulebook. Only 78 articles of 第二編 are read: 明り掘削 (excavation), 墜落等 (falls), 通路等 (passages, stairs and ladders) and 足場 (scaffolds). `uv run csrag fetch --jurisdiction jp` downloads it again, and `uv run csrag sections --jurisdiction jp` lists the articles.
+
+Source of the Japanese text: e-Gov法令検索 (https://laws.e-gov.go.jp/), デジタル庁. The e-Gov sites ask for the source to be credited when their content is used.
+
 `uv run csrag sections` lists the 33 sections and appendices that have text, and `uv run csrag sections 1926.501` prints one with the path of each paragraph:
 
 ```
@@ -369,4 +373,4 @@ CI runs the same four commands. Tests never call Groq or the network: the langua
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The rules in `data/` are not covered by it: the US text is a work of the US government, and the Japanese text comes from e-Gov法令検索 (デジタル庁), credited above.

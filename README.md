@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases and, once, on the `test` cases. Stage 7 is done in a small version: 78 articles of Japan's 労働安全衛生規則, searched and answered in Japanese with the plain pipeline. This list shows only what is actually done.
+Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases and, once, on the `test` cases. Stage 7 is done in a small version: 78 articles of Japan's 労働安全衛生規則, searched and answered in Japanese with the plain pipeline; questions in Spanish about the US rules are answered in Spanish. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -46,12 +46,13 @@ Stage 7 (Japanese rules, small version):
 - [x] 労働安全衛生規則 from e-Gov 法令検索 (2026-12-01), 78 articles of 第二編, with paths as Japanese texts cite them (第563条第1項第2号イ)
 - [x] search in Japanese: BM25 on pairs of characters, and kanji numbers read as digits (二メートル = 2メートル); the same multilingual embedding model; no reranker (it reads English only)
 - [x] answers in Japanese with the same rules and checks; 21 questions (12 `dev`, 9 `test`), `test` read once (see "Japanese rules")
+- [x] questions in Spanish about the US rules (`--language es`): a smaller model translates the question for the search, and the answer is in Spanish; 20 questions (12 `dev`, 8 `test`), `test` read once (see "Spanish questions")
 
 Not done yet:
 
 - [ ] Stage 6, the rest: the model did not use `ask_user` on the `dev` cases, and it asked once on a `test` case where the scoring wanted every case (see "Asking the user"); listing the cases is measured on 4 turns only; checklists are measured on 4 turns (see "Checklists")
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
-- [ ] Stage 7, the rest: Spanish answers; the agent on the Japanese rules; a native speaker's review of the Japanese questions; more of the Japanese rulebook
+- [ ] Stage 7, the rest: the agent on the Japanese rules and in Spanish; a native speaker's review of the Japanese questions; more of the Japanese rulebook
 
 ## The data
 
@@ -393,7 +394,43 @@ Read these numbers as easier than the English ones:
 - **The questions are easy for this system.** Each asks for one number, uses the words of the article it comes from (架設通路, 勾配), and there are no ambiguous questions, false premises or follow-ups, unlike the English set. A worker would say things the text does not (仮設の通路 instead of 架設通路).
 - **Few questions.** With 6 to 8 per row the intervals are wide; 6/6 means at least 61%, not 100%.
 - **I saw part of the test data before setting the gate.** While checking the question file I printed the BM25 scores of the three `test` questions the text does not cover (9.8, 5.6, 45.1). The limit was set from the `dev` scores, but the two `test` questions the gate stopped both scored under the highest `dev` off-topic score, so the gate's result on `test` may be flattered.
-- **Not done:** the agent on the Japanese rules, Spanish answers, and a native speaker's review.
+- **Not done:** the agent on the Japanese rules, and a native speaker's review.
+
+## Spanish questions
+
+```sh
+uv run csrag ask --language es "¿A qué altura debe estar la baranda superior de una barandilla?"
+uv run csrag eval-answers --language es --retrieval rerank   # the 12 dev questions, on Groq
+```
+
+Questions in Spanish are about the same US rules (OSHA 1926), not about Mexican or Spanish rules. The search and the "not covered" checks were built on English: before this change, all 4 Spanish questions I tried were stopped by the BM25 gate (scores 0 to 1), as a Spanish question shares no words with the English text. So `--language es` does this:
+
+1. `openai/gpt-oss-20b` translates the question into English (strict JSON). It is a smaller model with its own free allowance, so the answer model's allowance is not used.
+2. The English translation goes to the gates and the search, unchanged (`rerank` here).
+3. gpt-oss-120b reads the **original Spanish question** with the English excerpts and answers in Spanish, with the same rules and citation checks. A refusal by the checks is in Spanish too.
+
+The cost is one more model call for each question, on the small model. The Spanish answer keeps the units of the rule (pies, pulgadas).
+
+The 20 questions (`eval/questions_es.toml`) translate 20 of the 41 English ones, with the same kind, split and expected sections, so the two languages can be compared question by question. Most have a number as key fact, as a number does not depend on how a word is translated; a key fact accepts the Spanish and the English unit ("6 pies|6 feet"), so some English questions have more key facts than their Spanish version. **Claude Code translated them; the author, a native speaker, reviewed the wording before any run and changed nothing.**
+
+Answers, `rerank` search, gpt-oss-120b, `standard` level; `dev` once, then `test` once with `--final`. The English column is the same questions from the English runs above (not run again):
+
+| | `dev` Spanish (12) | `dev` English | `test` Spanish (8) | `test` English |
+|---|---|---|---|---|
+| answered when it should | 7/8 (53%-98%) | 7/8 | 4/4 (51%-100%) | 3/4 |
+| refused when it should | 4/4 (51%-100%) | 4/4 | 4/4 (51%-100%) | 4/4 |
+| every key fact found | 5/8 (31%-86%) | 5/8 | 2/4 (15%-85%) | 1/4 |
+| every expected section cited | 4/8 (22%-78%) | 5/8 | 2/4 (15%-85%) | 2/4 |
+| answers without problems | 7/7 | 7/7 | 4/4 | 3/3 |
+| answer calls (stopped by the gates) | 8 (4) | 8 (4) | 7 (1) | 6 (2) |
+
+What changed between the two languages:
+
+- **One miss comes from the translation.** "protección contra **derrumbes**" (cave-ins) was translated as "**fall** protection", so the search found the wrong rule and the answer gave 2 feet (the depth below a shield) instead of 5 feet. I did not change the translation prompt for this one case.
+- **The other misses are the same as in English.** The access question is stopped by the gate in both languages, and the thin-planks answer cites the non-mandatory appendix in both.
+- **On `test`, Spanish did a little better than English,** which is noise at this size. "Can I make the scaffold platform narrower?" was refused in English and answered in Spanish, but the Spanish answer talks about the gaps between planks, not the 18-inch minimum width. The ambiguous question gave only the 6-foot rule in both languages. The `rerank` gate stopped the "personal fine" question in English but not in Spanish (the model refused it).
+
+Read these numbers with care: 4 to 8 questions per cell give wide intervals; the English column is part of runs made before, with the same settings; and the Spanish checks look for numbers, not for how natural the Spanish is.
 
 ## Requirements
 

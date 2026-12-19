@@ -68,6 +68,29 @@ between the square brackets, and no other label.
 
 SYSTEM_PROMPT = PROMPT_TEMPLATE.format(style=LEVELS[DEFAULT_LEVEL])  # the standard level
 
+# The prompt for Japan's rules: the same rules in English (the model follows them as well), with
+# the excerpts and the question in Japanese and the answer asked for in Japanese.
+JAPANESE_PROMPT = """\
+You explain Japanese construction safety rules: 労働安全衛生規則 (the Industrial Safety and Health \
+Regulations), the articles on excavation (明り掘削), falls (墜落等), passages, stairs and ladders \
+(通路等) and scaffolds (足場). You are given numbered excerpts of the rules, in Japanese, each \
+starting with its label in square brackets, and a question in Japanese.
+
+Rules:
+- Use only the excerpts. If they do not contain the answer, set "answered" to false and say in \
+"answer" that the excerpts do not cover the question. Never answer from memory.
+- Answer only the question that was asked. If the excerpts answer a related question (another \
+case, another kind of thing, another number) but not this one, set "answered" to false and say \
+what is missing, instead of answering the related question.
+- Put in "citations" the label of every excerpt your answer uses, copied exactly as written \
+between the square brackets, and no other label.
+- Write "answer" in Japanese, in a few sentences. Say what the rule requires, with its numbers.
+- You explain what the text says. You do not give legal or safety advice."""
+NOT_COVERED_JA = (
+    "手元の条文（労働安全衛生規則のうち、明り掘削、墜落等、通路等、足場の条文）には、"
+    "この質問の答えが見当たりません。"
+)
+
 
 def system_prompt(level: str = DEFAULT_LEVEL) -> str:
     """The system prompt for an explanation level: the template with the style of that level.
@@ -202,6 +225,8 @@ def answer_question(
     retrieve: Retriever | None = None,
     level: str = DEFAULT_LEVEL,
     min_hit_score: float | None = None,
+    system: str | None = None,
+    not_covered: str = NOT_COVERED,
 ) -> Answer:
     """Answers a question from the regulations.
 
@@ -213,16 +238,17 @@ def answer_question(
     chunks are `below_gate` of it (their scores only mean something for the search that made them,
     so the caller gives the limit that fits its search, see `hit_gate`). Otherwise the chunks go
     to the model, which writes in the style of `level`, and the answer gets `problems` when it is
-    an answer without citations, or cites a
-    path that was not among the chunks.
+    an answer without citations, or cites a path that was not among the chunks. `system` replaces
+    the whole system prompt (the Japanese rules use JAPANESE_PROMPT), and `not_covered` is the
+    text of a refusal that the checks make without the model.
     """
-    system = system_prompt(level)
+    system = system or system_prompt(level)
     keyword_hits = search(index, question, 1)
     if not keyword_hits or keyword_hits[0].score < min_score:
-        return Answer(False, NOT_COVERED, ())
+        return Answer(False, not_covered, ())
     hits = retrieve(question, top_k) if retrieve else search(index, question, top_k)
     if not hits or (min_hit_score is not None and below_gate(hits, min_hit_score)):
-        return Answer(False, NOT_COVERED, ())
+        return Answer(False, not_covered, ())
     user = USER_TEMPLATE.format(context=format_context(hits), question=question)
     answer = parse_answer(llm.complete(system, user, ANSWER_SCHEMA))
     problems = []

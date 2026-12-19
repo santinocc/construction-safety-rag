@@ -8,7 +8,7 @@ This is a learning project, built with guidance from Claude Code. The assistant 
 
 ## Status
 
-Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases and, once, on the `test` cases. This list shows only what is actually done.
+Stages 0 to 5 of the plan are measured, and Stage 6 (the agent) is started: its tools, memory and guardrails exist and are measured on the `dev` cases and, once, on the `test` cases. Stage 7 is done in a small version: 78 articles of Japan's 労働安全衛生規則, searched and answered in Japanese with the plain pipeline. This list shows only what is actually done.
 
 - [x] Stage 0: the project skeleton: Python 3.13 with `uv`, `ruff`, `mypy` and `pytest`, a PostgreSQL with pgvector in Docker Compose, CI, and a `csrag --version` command with tests
 - [x] Stage 1: the text of four subparts of the rules (M fall protection, L scaffolds, P excavations, X stairways and ladders) is saved in this repository, and `csrag sections` reads it into sections and paragraphs, each with its path such as `1926.501(b)(1)`
@@ -41,17 +41,23 @@ Stage 6 (the agent, in progress):
 - [x] 19 cases (13 `dev`, 6 `test`, six of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
 - [x] measured on the `dev` cases with two models, and compared with the plain pipeline
 
+Stage 7 (Japanese rules, small version):
+
+- [x] 労働安全衛生規則 from e-Gov 法令検索 (2026-12-01), 78 articles of 第二編, with paths as Japanese texts cite them (第563条第1項第2号イ)
+- [x] search in Japanese: BM25 on pairs of characters, and kanji numbers read as digits (二メートル = 2メートル); the same multilingual embedding model; no reranker (it reads English only)
+- [x] answers in Japanese with the same rules and checks; 21 questions (12 `dev`, 9 `test`), `test` read once (see "Japanese rules")
+
 Not done yet:
 
 - [ ] Stage 6, the rest: the model did not use `ask_user` on the `dev` cases, and it asked once on a `test` case where the scoring wanted every case (see "Asking the user"); listing the cases is measured on 4 turns only; checklists are measured on 4 turns (see "Checklists")
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
-- [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
+- [ ] Stage 7, the rest: Spanish answers; the agent on the Japanese rules; a native speaker's review of the Japanese questions; more of the Japanese rulebook
 
 ## The data
 
 The text is the eCFR as it was on **2026-12-01**, saved in `data/ecfr/2026-12-01/` (one XML file per subpart). It is a work of the US government, and keeping it in the repository means the evaluation later runs on a text that does not change. `uv run csrag fetch` downloads it again.
 
-For Stage 7 (in progress) the Japanese rules are saved in `data/elaws/2026-12-01/347M50002000032.json`: 労働安全衛生規則 (昭和四十七年労働省令第三十二号) as it was on 2026-12-01, the answer of the e-Gov 法令検索 API (version 2), 5.8 MB because it holds the whole rulebook. Only 78 articles of 第二編 are read: 明り掘削 (excavation), 墜落等 (falls), 通路等 (passages, stairs and ladders) and 足場 (scaffolds). `uv run csrag fetch --jurisdiction jp` downloads it again, and `uv run csrag sections --jurisdiction jp` lists the articles.
+For Stage 7 the Japanese rules are saved in `data/elaws/2026-12-01/347M50002000032.json`: 労働安全衛生規則 (昭和四十七年労働省令第三十二号) as it was on 2026-12-01, the answer of the e-Gov 法令検索 API (version 2), 5.8 MB because it holds the whole rulebook. Only 78 articles of 第二編 are read: 明り掘削 (excavation), 墜落等 (falls), 通路等 (passages, stairs and ladders) and 足場 (scaffolds). `uv run csrag fetch --jurisdiction jp` downloads it again, and `uv run csrag sections --jurisdiction jp` lists the articles.
 
 Source of the Japanese text: e-Gov法令検索 (https://laws.e-gov.go.jp/), デジタル庁. The e-Gov sites ask for the source to be credited when their content is used.
 
@@ -343,6 +349,51 @@ With so few turns these numbers show behaviour, not a rate. What happened:
 - **The flagged items were not wrong content.** The 4 flagged `dev` items cite `1926.652(e)(2)(i)`, `(e)(2)(ii)`, `(a)(1)(i)` and `(a)(1)(ii)`, which are real paragraphs inside sections the tool showed as `1926.652(e)(2)` and `1926.652(a)(1)`. The check calls a citation longer than the shown label "not found" (the same rule as for answers), so they count as problems. I kept the rule: accepting longer labels would also accept an invented one.
 - **The checklists were shallow and sometimes off the topic.** The agent searched once and built the list from what that search showed. The trench list missed the 25-foot way out, the 2 feet for stored materials and the daily inspection (1 of 4 expected sections cited). The portable ladder list started right (3 feet above the landing) and then cited the scaffold ladder section for 4 items ("so it does not tip the scaffold"); every citation was a shown section, so the check could not see it. The scaffold list (`test`) was mostly about guardrails and did not give the 10 feet or the 2 feet (2 of 4 sections, 0 of 2 key facts).
 - **What is not done:** nothing makes the agent search once for each topic of a checklist; I did not try it, to keep the daily allowance.
+
+## Japanese rules
+
+```sh
+uv run csrag index --jurisdiction jp                       # once: embed the 124 Japanese chunks
+uv run csrag ask --jurisdiction jp "足場の作業床の幅は何センチメートル以上必要ですか？"
+uv run csrag eval-retrieval --jurisdiction jp              # free
+uv run csrag eval-answers --jurisdiction jp                # the 12 dev questions, on Groq
+```
+
+The same pipeline reads 78 articles of 労働安全衛生規則 (see "The data"), and three things change for Japanese:
+
+- **Search.** Japanese has no spaces, so the English tokenizer would take a whole sentence as one word. BM25 cuts Japanese into overlapping pairs of characters (足場の作業床 gives 足場, 場の, の作, 作業, 業床), which needs no dictionary and no download. The rules write numbers in kanji (二メートル, 一、三二〇), so both the text and the question are compared with kanji numbers turned into digits. The embedding model (`multilingual-e5-small`) was already multilingual. The reranker is not used: it was trained on English only. A Japanese chunk is at most 600 characters, measured so that none passes the embedding model's 512 tokens.
+- **Answers.** The prompt has the same rules as the English one and asks for the answer in Japanese; a refusal by the checks is in Japanese too. Key facts are matched after the same normalization, so 七日 matches the key fact 7日.
+- **The gate.** Scores of pairs of characters are higher than scores of words, so the "not covered" check has its own limit: 15.0, between the two off-topic `dev` questions (5.2 and 10.1) and the lowest answerable one (20.3). The two near misses score like real questions (21.8 and 24.7), so only the model can refuse them.
+
+The 21 questions (`eval/questions_ja.toml`): 14 answerable, each about one number in the text (2 m, 40 cm, 30 degrees, 7 days...); 5 about things outside the 78 articles (health checks, forklifts, noise, cranes, training hours); and 2 near misses, where numbers are close but the text does not answer (the maximum height of a steel pipe scaffold: there is a 31-metre and a 20-metre rule, but no maximum; the kilograms of a suspended scaffold's maximum load: the text says the employer sets it). **They were written by Claude Code from the text, not by a native speaker, and no native speaker has reviewed their wording.** A test checks that every expected article exists and that every key fact is in its text.
+
+Retrieval on the 12 `dev` questions (free):
+
+| | hit@1 | hit@4 | MRR |
+|---|---|---|---|
+| BM25 (pairs of characters) | 8/8 (68%-100%) | 8/8 | 1.00 |
+| vector | 7/8 (53%-98%) | 8/8 | 0.94 |
+| hybrid | 8/8 (68%-100%) | 8/8 | 1.00 |
+
+Answers, `hybrid` search, gpt-oss-120b; `dev` once, then `test` once with `--final`:
+
+| | `dev` (12) | `test` (9) |
+|---|---|---|
+| answered when it should | 8/8 (68%-100%) | 6/6 (61%-100%) |
+| refused when it should | 4/4 (51%-100%) | 3/3 (44%-100%) |
+| every key fact found | 8/8 (68%-100%) | 6/6 (61%-100%) |
+| every expected section cited | 7/8 (53%-98%) | 6/6 (61%-100%) |
+| answers without problems | 8/8 | 6/6 |
+| model calls (the gate stopped 2) | 10, 15,828 tokens | 7, 12,051 tokens |
+
+The model refused both near misses itself ("the excerpts contain no rule on the maximum height a steel pipe scaffold may be built to"; "no number of kilograms is given"). The one miss: to "from what height must a work floor be set up?" it gave the right number (2 metres) but cited the scaffold article 第563条 instead of the general rule 第518条.
+
+Read these numbers as easier than the English ones:
+
+- **The questions are easy for this system.** Each asks for one number, uses the words of the article it comes from (架設通路, 勾配), and there are no ambiguous questions, false premises or follow-ups, unlike the English set. A worker would say things the text does not (仮設の通路 instead of 架設通路).
+- **Few questions.** With 6 to 8 per row the intervals are wide; 6/6 means at least 61%, not 100%.
+- **I saw part of the test data before setting the gate.** While checking the question file I printed the BM25 scores of the three `test` questions the text does not cover (9.8, 5.6, 45.1). The limit was set from the `dev` scores, but the two `test` questions the gate stopped both scored under the highest `dev` off-topic score, so the gate's result on `test` may be flattered.
+- **Not done:** the agent on the Japanese rules, Spanish answers, and a native speaker's review.
 
 ## Requirements
 

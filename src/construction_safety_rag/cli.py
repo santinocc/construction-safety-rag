@@ -162,8 +162,9 @@ def build_parser() -> argparse.ArgumentParser:
         "eval-answers",
         help="ask the model the evaluation questions and report (uses the free tier of Groq)",
     )
+    add_jurisdiction(answers)
     answers.add_argument(
-        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+        "--file", type=Path, help="the questions (TOML) (default: the jurisdiction's)"
     )
     answers.add_argument(
         "--split",
@@ -214,12 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
     answers.add_argument(
         "--runs", type=Path, default=Path("eval/runs"), help="where the trace of the run is written"
     )
-    answers.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    answers.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    answers.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    answers.add_argument("--directory", type=Path, help="where the text was saved")
 
     report = commands.add_parser(
         "eval-report", help="print the report of a run again, from its trace (no model, free)"
@@ -277,12 +274,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LEVEL,
         help="how the answer is written: plain (simpler words) or standard (default: %(default)s)",
     )
-    ask.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    ask.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    add_jurisdiction(ask)
+    ask.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    ask.add_argument("--directory", type=Path, help="where the text was saved")
     agent = commands.add_parser(
         "agent",
         help="ask with the agent: it searches the rules with tools, and remembers the last turns",
@@ -539,7 +533,11 @@ def run_eval_retrieval(
     print(format_summary(ranks, depth))
     print()
     covered = answerable + ambiguous
-    print(format_gate(best_scores(covered, index), best_scores(not_covered, index)))
+    print(
+        format_gate(
+            best_scores(covered, index), best_scores(not_covered, index), jurisdiction.min_score
+        )
+    )
     return 0
 
 
@@ -553,7 +551,7 @@ def make_groq(model: str | None) -> GroqClient:
 
 
 def run_eval_answers(
-    file: Path,
+    file: Path | None,
     split: str,
     final: bool,
     retrieval: str,
@@ -564,10 +562,14 @@ def run_eval_answers(
     pause: float,
     cache: Path,
     runs: Path,
-    date: str,
-    directory: Path,
+    date: str | None,
+    directory: Path | None,
     level: str = DEFAULT_LEVEL,
+    jurisdiction: Jurisdiction = US,
 ) -> int:
+    if jurisdiction.system is not None and level != DEFAULT_LEVEL:
+        print(f"error: --level is for the US rules only, not {jurisdiction.name}", file=sys.stderr)
+        return 1
     if split == "test" and not final:
         print(
             "error: the test questions are read once, at the end of the evaluation: "
@@ -579,7 +581,11 @@ def run_eval_answers(
         print(f"error: --max-tokens must be at least {TOKENS_PER_CALL}", file=sys.stderr)
         return 1
     try:
-        questions = [question for question in load_questions(file) if question.split == split]
+        questions = [
+            question
+            for question in load_questions(file or jurisdiction.questions)
+            if question.split == split
+        ]
         if only:
             unknown = [name for name in only if name not in {q.id for q in questions}]
             if unknown:
@@ -587,14 +593,15 @@ def run_eval_answers(
             questions = [question for question in questions if question.id in only]
         questions = questions[:limit] if limit is not None else questions
         groq = make_groq(model)
-        index, retrieve = prepare_retrieval(retrieval, date, directory)
+        index, retrieve = prepare_retrieval(retrieval, date, directory, jurisdiction)
     except (EvalSetError, LLMError, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     llm = CachedLLM(groq, cache, groq.model)
     name = groq.model.replace("/", "-")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    trace_path = runs / f"{stamp}-{split}-{retrieval}-{level}-{name}.jsonl"
+    place = "" if jurisdiction.code == US.code else f"{jurisdiction.name}-"
+    trace_path = runs / f"{stamp}-{place}{split}-{retrieval}-{level}-{name}.jsonl"
     print(
         f"asking {len(questions)} {split} questions of {groq.model} "
         f"({retrieval} retrieval, {level} level); "
@@ -610,6 +617,9 @@ def run_eval_answers(
         trace=TraceWriter(trace_path),
         pause=pause,
         level=level,
+        system=jurisdiction.system,
+        not_covered=jurisdiction.not_covered,
+        min_score=jurisdiction.min_score,
     )
     print(format_answers(evaluation.runs))
     print()
@@ -787,22 +797,29 @@ def prepare_retrieval(
 def run_ask(
     question: str,
     top_k: int,
-    date: str,
-    directory: Path,
+    date: str | None,
+    directory: Path | None,
     retrieval: str = "hybrid",
     level: str = DEFAULT_LEVEL,
+    jurisdiction: Jurisdiction = US,
 ) -> int:
+    if jurisdiction.system is not None and level != DEFAULT_LEVEL:
+        print(f"error: --level is for the US rules only, not {jurisdiction.name}", file=sys.stderr)
+        return 1
     try:
         llm = make_llm()
-        index, retrieve = prepare_retrieval(retrieval, date, directory)
+        index, retrieve = prepare_retrieval(retrieval, date, directory, jurisdiction)
         answer = answer_question(
             question,
             index,
             llm,
             top_k,
+            jurisdiction.min_score,
             retrieve=retrieve,
             level=level,
             min_hit_score=hit_gate(retrieval),
+            system=jurisdiction.system,
+            not_covered=jurisdiction.not_covered,
         )
     except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -1019,6 +1036,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.date,
             args.directory,
             args.level,
+            JURISDICTIONS[args.jurisdiction],
         )
     if args.command == "eval-report":
         return run_eval_report(args.trace, args.file, args.against)
@@ -1028,7 +1046,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_compare_index(args.framework, args.collection, args.date, args.directory)
     if args.command == "ask":
         return run_ask(
-            args.question, args.top_k, args.date, args.directory, args.retrieval, args.level
+            args.question,
+            args.top_k,
+            args.date,
+            args.directory,
+            args.retrieval,
+            args.level,
+            JURISDICTIONS[args.jurisdiction],
         )
     if args.command == "agent":
         return run_agent_chat(

@@ -1,11 +1,11 @@
 """Judging an answer against what the question says it should have: facts, citations, refusal."""
 
 import re
-import unicodedata
 from collections.abc import Mapping, Sequence
 
 from construction_safety_rag.chunks import matches
 from construction_safety_rag.evalset import COVERED, KINDS, VERDICTS
+from construction_safety_rag.japanese import normalize
 
 
 def _plain(text: str) -> str:
@@ -13,9 +13,11 @@ def _plain(text: str) -> str:
 
     "fall arrest", "fall-arrest" and "fallarrest" all give "fallarrest", so the way the model
     spaces or hyphenates a word does not change a score. NFKC turns a no-break space (U+00A0 or
-    U+202F) into a space, and a non-breaking hyphen (U+2011) into U+2010, which goes too.
+    U+202F) into a space, and a non-breaking hyphen (U+2011) into U+2010, which goes too. Kanji
+    numbers become digits (二メートル gives 2メートル, see `japanese.normalize`); an English text
+    has none, so for it this changes nothing.
     """
-    text = unicodedata.normalize("NFKC", text).lower()
+    text = normalize(text).lower()
     return "".join(char for char in text if not char.isspace() and char not in "-\u2010")
 
 

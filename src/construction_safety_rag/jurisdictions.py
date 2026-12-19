@@ -10,6 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from construction_safety_rag import bm25, chunks, ecfr, elaws, japanese, parser
+from construction_safety_rag.answer import (
+    JAPANESE_PROMPT,
+    MIN_SCORE,
+    NOT_COVERED,
+    NOT_COVERED_JA,
+)
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.models import Chunk, Section
 
@@ -25,6 +31,9 @@ class Jurisdiction:
     loader: Callable[[Path, str], list[Section]]  # reads the saved text
     questions: Path  # the evaluation questions
     modes: tuple[str, ...]  # the ways of searching that work for it
+    system: str | None  # the system prompt of an answer (None: the one of the level)
+    not_covered: str  # the refusal that the checks give without the model
+    min_score: float  # the BM25 score under which a question is "not covered"
 
     def sections(self, directory: Path | None = None, date: str | None = None) -> list[Section]:
         """The sections (articles) of the saved text; the defaults are this jurisdiction's."""
@@ -42,11 +51,17 @@ class Jurisdiction:
 US = Jurisdiction(
     "us", "US", ecfr.ECFR_DATE, Path("data/ecfr"), chunks.MAX_CHARS, bm25.tokenize,
     parser.load_sections, Path("eval/questions.toml"), ("bm25", "vector", "hybrid", "rerank"),
+    None, NOT_COVERED, MIN_SCORE,
 )  # fmt: skip
+# Bigram scores are higher than word scores, so the gate needs its own limit. On the 12 dev
+# questions the two off-topic ones scored 5.2 and 10.1, the 8 answerable ones 20.3 and more, and
+# the two near misses 21.8 and 24.7 (no limit can stop those): 15.0 is between 10.1 and 20.3.
+# Tuned on dev, so read it as optimistic. Measure again if the chunks or the questions change.
+JAPANESE_MIN_SCORE = 15.0
 # No reranker: the one we use (ms-marco-MiniLM) was trained on English only.
 JP = Jurisdiction(
     "jp", elaws.JURISDICTION, elaws.ELAWS_DATE, Path("data/elaws"), elaws.MAX_CHARS,
     japanese.tokenize, elaws.load_sections, Path("eval/questions_ja.toml"),
-    ("bm25", "vector", "hybrid"),
+    ("bm25", "vector", "hybrid"), JAPANESE_PROMPT, NOT_COVERED_JA, JAPANESE_MIN_SCORE,
 )  # fmt: skip
 JURISDICTIONS = {jurisdiction.name: jurisdiction for jurisdiction in (US, JP)}

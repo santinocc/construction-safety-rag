@@ -11,6 +11,8 @@ from typing import Any
 
 from construction_safety_rag.answer import (
     DEFAULT_LEVEL,
+    MIN_SCORE,
+    NOT_COVERED,
     TOP_K,
     Answer,
     Retriever,
@@ -57,8 +59,14 @@ def run_question(
     top_k: int = TOP_K,
     level: str = DEFAULT_LEVEL,
     min_hit_score: float | None = None,
+    system: str | None = None,
+    not_covered: str = NOT_COVERED,
+    min_score: float = MIN_SCORE,
 ) -> AnswerRun:
-    """Asks one question the way `csrag ask` does, and records what happened."""
+    """Asks one question the way `csrag ask` does, and records what happened.
+
+    `system`, `not_covered` and `min_score` are those of the jurisdiction (see `answer_question`).
+    """
     sent: list[Hit] = []
 
     def watched(text: str, count: int) -> list[Hit]:
@@ -73,9 +81,12 @@ def run_question(
         index,
         llm,
         top_k,
+        min_score,
         retrieve=watched,
         level=level,
         min_hit_score=min_hit_score,
+        system=system,
+        not_covered=not_covered,
     )
     seconds = time.monotonic() - started
     called = llm.calls > calls_before
@@ -130,6 +141,9 @@ def evaluate_answers(
     pause: float = 0.0,
     level: str = DEFAULT_LEVEL,
     sleep: Callable[[float], None] = time.sleep,
+    system: str | None = None,
+    not_covered: str = NOT_COVERED,
+    min_score: float = MIN_SCORE,
 ) -> Evaluation:
     """Asks the questions in order and stops, without asking more, before the budget is passed.
 
@@ -151,7 +165,18 @@ def evaluate_answers(
         if spent + TOKENS_PER_CALL > max_tokens:
             return Evaluation(tuple(runs), stopped_early=True)
         try:
-            run = run_question(question, index, llm, retrieve, top_k, level, hit_gate(retrieval))
+            run = run_question(
+                question,
+                index,
+                llm,
+                retrieve,
+                top_k,
+                level,
+                hit_gate(retrieval),
+                system=system,
+                not_covered=not_covered,
+                min_score=min_score,
+            )
         except LLMError as error:
             return Evaluation(tuple(runs), stopped_early=True, error=str(error))
         spent += run.tokens

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from construction_safety_rag.agenteval import TurnRun, behaviour_of
 from construction_safety_rag.agentmetrics import outcome
+from construction_safety_rag.agenttools import CHECKLIST_TOOL
 from construction_safety_rag.answermetrics import expected_cited, facts_found
 from construction_safety_rag.evalretrieval import format_count
 from construction_safety_rag.evalset import COVERED
@@ -63,6 +64,31 @@ def format_ask_lines(runs: Sequence[TurnRun]) -> list[str]:
     return lines
 
 
+def format_checklist_lines(runs: Sequence[TurnRun]) -> list[str]:
+    """The lines of the summary about checklists, as counts with their 95% intervals.
+
+    - "built a checklist when asked": over the turns that list "build_checklist" in `must_use`,
+      those where the agent built one (it has `items`); left out when no turn lists it;
+    - "built a checklist when not asked": over all the other turns, those where it built one;
+    - "checklist items with a problem": over all the items of all the runs, those with a problem
+      (a turn that built a checklist has at most one problem for each item, so the problems of its
+      answer are the items with a problem); left out when there are no items.
+    """
+    wanted = [run for run in runs if CHECKLIST_TOOL in run.turn.must_use]
+    others = [run for run in runs if CHECKLIST_TOOL not in run.turn.must_use]
+    items = sum(len(run.result.items) for run in runs)
+    problems = sum(len(run.result.answer.problems) for run in runs if run.result.items)
+    lines = []
+    if wanted:
+        built = sum(bool(run.result.items) for run in wanted)
+        lines.append(f"  built a checklist when asked: {format_count(built, len(wanted))}")
+    built = sum(bool(run.result.items) for run in others)
+    lines.append(f"  built a checklist when not asked: {format_count(built, len(others))}")
+    if items:
+        lines.append(f"  checklist items with a problem: {format_count(problems, items)}")
+    return lines
+
+
 def format_agent_summary(runs: Sequence[TurnRun]) -> str:
     """The numbers of the run: counts with their 95% intervals, then the cost.
 
@@ -88,6 +114,7 @@ def format_agent_summary(runs: Sequence[TurnRun]) -> str:
             f"  turns without behaviour problems: "
             f"{format_count(sum(not behaviour_of(run) for run in runs), len(runs))}",
             *format_ask_lines(runs),
+            *format_checklist_lines(runs),
             f"  every key fact found (covered turns): {format_count(all_facts, len(covered))}",
             f"  every expected section cited (covered turns): "
             f"{format_count(all_cited, len(covered))}",

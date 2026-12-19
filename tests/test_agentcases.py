@@ -181,9 +181,9 @@ def test_the_cases_file_of_the_project_is_valid() -> None:
     known = known_sections(load_sections(Path("data/ecfr"), "2026-12-01"))
 
     assert check_cases(cases, known) == []
-    assert len(cases) == 15
+    assert len(cases) == 19
     assert {case.split for case in cases} == {"dev", "test"}
-    assert sum(case.split == "dev" for case in cases) == 10
+    assert sum(case.split == "dev" for case in cases) == 13
     # the turns where the agent must ask, each with a turn after it that gives the case
     for case in cases:
         for number, turn in enumerate(case.turns, start=1):

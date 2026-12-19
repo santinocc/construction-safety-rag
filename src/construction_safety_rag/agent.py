@@ -16,10 +16,14 @@ from construction_safety_rag.agenttools import (
     ANSWER_TOOL,
     ASK_TOOL,
     ASK_USER,
+    BUILD_CHECKLIST,
+    CHECKLIST_TOOL,
+    MAX_ITEMS,
     TOOLS,
+    ChecklistItem,
     ToolBox,
 )
-from construction_safety_rag.answer import Answer, BadAnswer, parse_answer
+from construction_safety_rag.answer import Answer, BadAnswer, clean_citation, parse_answer
 from construction_safety_rag.chunks import matches
 from construction_safety_rag.llm import BadToolCall, ChatLLM, ToolCall
 
@@ -40,6 +44,10 @@ scaffold than at an edge) and the question does not say which case it means, cal
 one short question instead of answering. Ask only then: not when the question is clear, and not \
 when the text does not cover it. If the user already replied and does not know, answer with \
 every case.
+- If the user asks for a checklist, finish with build_checklist instead of answer: a short title \
+and at most 8 items, one rule of the text in each, and in each item the label of the section it \
+comes from. Use only what the tools showed; if the excerpts do not cover the topic, call answer \
+with answered=false.
 
 Rules:
 - Use only what the tools showed you. Never answer from memory.
@@ -55,7 +63,7 @@ NO_ANSWER_CALL = "the model did not call the answer tool"
 LAST_STEP_HINT = (
     "This is your last step: call the answer tool with what the excerpts show, or with "
     "answered=false if they do not answer the question. Only if the question needs a case that "
-    "the user did not give, call ask_user."
+    "the user did not give, call ask_user. If a checklist was asked for, call build_checklist."
 )
 ANSWER_NUDGE = "Call the answer tool now with your answer. Do not reply with plain text."
 STEP_LIMIT = "The agent could not finish within its step limit."
@@ -77,6 +85,7 @@ class AgentResult:
     steps: int
     tools: tuple[str, ...]
     asked: bool = False  # the turn ended with a question for the user: it is in answer.text
+    items: tuple[ChecklistItem, ...] = ()  # the items, when the turn ended in a checklist
 
 
 def check_tool_citations(citations: Sequence[str], seen: Collection[str]) -> list[str]:
@@ -108,6 +117,70 @@ def read_answer_call(call: ToolCall, seen: Collection[str]) -> Answer | str:
     return replace(answer, problems=tuple(problems))
 
 
+def check_items(items: Sequence[ChecklistItem], seen: Collection[str]) -> list[str]:
+    """What is wrong with the items of a checklist, one message at most for each item.
+
+    Items are numbered from 1, in order. An item with no citation gives "item N has no citation".
+    An item whose citation no shown section answers for (see `check_tool_citations`) gives
+    "item N cites a section that the tools did not show: C". No problems give [].
+    """
+    problems = []
+    for number, item in enumerate(items, start=1):
+        if not item.citation:
+            problems.append(f"item {number} has no citation")
+        elif check_tool_citations([item.citation], seen):
+            problems.append(
+                f"item {number} cites a section that the tools did not show: {item.citation}"
+            )
+    return problems
+
+
+def render_checklist(title: str, items: Sequence[ChecklistItem]) -> str:
+    """The checklist as text: the title, then a line "- text (citation)" for each item."""
+    lines = [title]
+    for item in items:
+        lines.append(f"- {item.text} ({item.citation})" if item.citation else f"- {item.text}")
+    return "\n".join(lines)
+
+
+def read_checklist_call(
+    call: ToolCall, seen: Collection[str]
+) -> tuple[Answer, tuple[ChecklistItem, ...]] | str:
+    """The checklist in a call to `build_checklist`, as an answer and its items; or "error:".
+
+    The error text goes back to the model, which may call a tool again, when the arguments are
+    not a JSON object with a "title" text and a list of one to MAX_ITEMS items that each have a
+    "text" and a "citation" (which may be empty: `check_items` reports it). The answer is the
+    rendered checklist, with the citations of the items (once each) and the problems of
+    `check_items`.
+    """
+    try:
+        arguments = json.loads(call.arguments)
+    except json.JSONDecodeError:
+        return "error: the arguments of build_checklist are not valid JSON"
+    title = arguments.get("title") if isinstance(arguments, dict) else None
+    raw = arguments.get("items") if isinstance(arguments, dict) else None
+    if not isinstance(title, str) or not title.strip() or not isinstance(raw, list) or not raw:
+        return "error: build_checklist needs a 'title' and a non-empty list of 'items'"
+    if len(raw) > MAX_ITEMS:
+        return f"error: a checklist has at most {MAX_ITEMS} items; shorten it and call again"
+    items = []
+    for entry in raw:
+        text = entry.get("text") if isinstance(entry, dict) else None
+        citation = entry.get("citation") if isinstance(entry, dict) else None
+        if not isinstance(text, str) or not text.strip() or not isinstance(citation, str):
+            return "error: each item needs a 'text' and a 'citation' (the section label)"
+        items.append(ChecklistItem(text.strip(), clean_citation(citation)))
+    cited = tuple(dict.fromkeys(item.citation for item in items if item.citation))
+    answer = Answer(
+        True,
+        render_checklist(title.strip(), items),
+        cited,
+        tuple(check_items(items, seen)),
+    )
+    return answer, tuple(items)
+
+
 def read_ask_call(call: ToolCall) -> str:
     """The question for the user in a call to `ask_user`; or an "error:" text.
 
@@ -136,7 +209,8 @@ def run_agent(
     `history` are earlier messages of the conversation, put before the question. Each tool call
     is answered with a "tool" message that has the call's id. A reply with text and no tool calls
     is not an answer: it ends the run as not answered, with the problem NO_ANSWER_CALL. A call to
-    `ask_user` ends the run too: `asked` is set and the question is the text of the answer. When
+    `ask_user` ends the run too: `asked` is set and the question is the text of the answer. So
+    does `build_checklist`: the answer is the rendered checklist and `items` are its items. When
     the steps run out the result is not answered, with the problem STEP_LIMIT_PROBLEM. The tools
     called are listed in order, `answer` and `ask_user` included.
     """
@@ -153,7 +227,7 @@ def run_agent(
         if last:
             messages.append({"role": "user", "content": LAST_STEP_HINT})
         try:
-            reply = llm.chat(messages, [ANSWER, ASK_USER] if last else TOOLS)
+            reply = llm.chat(messages, [ANSWER, ASK_USER, BUILD_CHECKLIST] if last else TOOLS)
         except BadToolCall:
             failures += 1
             if failures > BAD_CALL_RETRIES:
@@ -173,6 +247,11 @@ def run_agent(
             used.append(call.name)
             if call.name == ANSWER_TOOL:
                 result = read_answer_call(call, toolbox.seen)
+            elif call.name == CHECKLIST_TOOL:
+                made = read_checklist_call(call, toolbox.seen)
+                if not isinstance(made, str):
+                    return AgentResult(made[0], step, tuple(used), items=made[1])
+                result = made
             elif call.name == ASK_TOOL:
                 result = read_ask_call(call)
                 if not result.startswith("error:"):

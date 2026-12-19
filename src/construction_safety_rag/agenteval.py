@@ -12,7 +12,7 @@ from typing import Any
 from construction_safety_rag.agent import MAX_STEPS, AgentResult, run_agent
 from construction_safety_rag.agentcases import Case, Turn
 from construction_safety_rag.agentmetrics import behaviour_problems
-from construction_safety_rag.agenttools import ToolBox
+from construction_safety_rag.agenttools import ChecklistItem, ToolBox
 from construction_safety_rag.answer import Answer, Retriever
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.evalanswers import TOKENS_PER_CALL
@@ -87,6 +87,7 @@ def trace_record(run: TurnRun, retrieval: str, model: str) -> dict[str, object]:
         "model": model,
         "answered": answer.answered,
         "asked": run.result.asked,
+        "items": [{"text": item.text, "citation": item.citation} for item in run.result.items],
         "answer": answer.text,
         "citations": list(answer.citations),
         "problems": list(answer.problems),
@@ -118,7 +119,11 @@ def run_from_record(record: Mapping[str, Any], cases: Mapping[str, Case]) -> Tur
         number=number,
         turn=case.turns[number - 1],
         result=AgentResult(
-            answer, int(record["steps"]), tuple(record["tools"]), bool(record.get("asked", False))
+            answer,
+            int(record["steps"]),
+            tuple(record["tools"]),
+            bool(record.get("asked", False)),
+            tuple(ChecklistItem(i["text"], i["citation"]) for i in record.get("items", [])),
         ),
         model_calls=int(record["model_calls"]),
         cached_calls=int(record["cached_calls"]),

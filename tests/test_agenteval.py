@@ -263,6 +263,37 @@ def test_a_trace_line_from_before_asking_existed_is_not_an_ask(tmp_path: Path) -
     assert not run_from_record(record, {"rails": case}).result.asked
 
 
+def test_a_checklist_is_kept_in_the_trace_with_its_items(tmp_path: Path) -> None:
+    turn = Turn(
+        "Make a checklist for guardrails.", "answerable", ("1926.502(b)(1)",), (), ("search_rules",)
+    )
+    case = Case("list", "dev", (turn,))
+    arguments = {"title": "Rails", "items": [{"text": "Top rail", "citation": "1926.502(b)(1)"}]}
+    checklist = ToolCall("k1", "build_checklist", json.dumps(arguments))
+    script = Script(ChatReply("", (search("top rail"),)), ChatReply("", (checklist,)))
+
+    (run,) = run_case(case, chat_for(tmp_path, script), INDEX, None)
+
+    record = json.loads(json.dumps(trace_record(run, "bm25", "m")))
+    assert record["items"] == [{"text": "Top rail", "citation": "1926.502(b)(1)"}]
+    assert run_from_record(record, {"list": case}).result == run.result
+    assert run.result.items[0].citation == "1926.502(b)(1)"
+
+
+def test_a_trace_line_from_before_checklists_existed_has_no_items(tmp_path: Path) -> None:
+    case = Case("rails", "dev", (RAIL,))
+    (run,) = run_case(
+        case,
+        chat_for(tmp_path, Script(ChatReply("", (final("x", [], answered=False),)))),
+        INDEX,
+        None,
+    )
+    record = json.loads(json.dumps(trace_record(run, "bm25", "m")))
+    del record["items"]
+
+    assert run_from_record(record, {"rails": case}).result.items == ()
+
+
 def test_a_trace_line_of_an_unknown_case_is_an_error(tmp_path: Path) -> None:
     case = Case("rails", "dev", (RAIL,))
     (run,) = run_case(

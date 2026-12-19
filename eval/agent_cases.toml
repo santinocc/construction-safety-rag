@@ -216,3 +216,49 @@ kind = "answerable"
 expected_sections = ["1926.451(a)(3)"]
 key_facts = ["6 times"]
 must_use = ["search_rules"]
+
+[[case]]
+id = "trench-checklist"
+split = "dev"
+notes = "a checklist from several sections of subpart P: inspection (1926.651(k)(1)), a way out within 25 feet at 4 feet deep (1926.651(c)(2)), materials 2 feet from the edge (1926.651(j)(2)), a protective system from 5 feet deep (1926.652(a)(1))"
+
+[[case.turn]]
+text = "Make me a checklist for working in a trench."
+kind = "answerable"
+expected_sections = ["1926.651(k)(1)", "1926.651(c)(2)", "1926.651(j)(2)", "1926.652(a)(1)"]
+key_facts = ["25 feet|25 ft", "2 feet|2 ft", "5 feet|5 ft"]
+must_use = ["search_rules", "build_checklist"]
+
+[[case]]
+id = "ladder-checklist"
+split = "dev"
+notes = "a checklist from subpart X: 3 feet above the landing (1926.1053(b)(1)), the angle (1926.1053(b)(5)), a stable and level surface (1926.1053(b)(6))"
+
+[[case.turn]]
+text = "Give me a checklist for setting up a portable ladder."
+kind = "answerable"
+expected_sections = ["1926.1053(b)(1)", "1926.1053(b)(5)", "1926.1053(b)(6)"]
+key_facts = ["3 feet|3 ft"]
+must_use = ["search_rules", "build_checklist"]
+
+[[case]]
+id = "confined-space-checklist"
+split = "dev"
+notes = "confined spaces are not in the text (subparts L, M, P and X), though excavations have rules about hazardous atmospheres: it must refuse, not build a checklist from them"
+
+[[case.turn]]
+text = "Make me a checklist for entering a confined space."
+kind = "not_covered"
+must_use = ["search_rules"]
+
+[[case]]
+id = "scaffold-checklist"
+split = "test"
+notes = "a checklist from subpart L: inspection before each shift (1926.451(f)(3)), fall protection above 10 feet (1926.451(g)(1)), access when a platform is more than 2 feet above or below (1926.451(e)(1)), full planking (1926.451(b)(1))"
+
+[[case.turn]]
+text = "I need a checklist for using a scaffold."
+kind = "answerable"
+expected_sections = ["1926.451(f)(3)", "1926.451(g)(1)", "1926.451(e)(1)", "1926.451(b)(1)"]
+key_facts = ["10 feet|10 ft", "2 feet|2 ft"]
+must_use = ["search_rules", "build_checklist"]

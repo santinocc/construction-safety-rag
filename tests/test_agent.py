@@ -2,6 +2,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import pytest
+
 from construction_safety_rag.agent import (
     AGENT_PROMPT,
     ANSWER_NUDGE,
@@ -14,11 +16,14 @@ from construction_safety_rag.agent import (
     STEP_LIMIT,
     STEP_LIMIT_PROBLEM,
     AgentResult,
+    check_items,
     check_tool_citations,
     read_answer_call,
+    read_checklist_call,
+    render_checklist,
     run_agent,
 )
-from construction_safety_rag.agenttools import TOOLS, ToolBox
+from construction_safety_rag.agenttools import TOOLS, ChecklistItem, ToolBox
 from construction_safety_rag.answer import Answer
 from construction_safety_rag.bm25 import Index
 from construction_safety_rag.llm import BadToolCall, ChatReply, ToolCall
@@ -324,9 +329,9 @@ def test_the_last_step_offers_only_the_ending_tools_and_says_so() -> None:
 
     assert result.answer.answered
     assert [names(tools) for tools in chat.tools] == [
-        ["search_rules", "open_section", "answer", "ask_user"],
-        ["search_rules", "open_section", "answer", "ask_user"],
-        ["answer", "ask_user"],
+        ["search_rules", "open_section", "answer", "ask_user", "build_checklist"],
+        ["search_rules", "open_section", "answer", "ask_user", "build_checklist"],
+        ["answer", "ask_user", "build_checklist"],
     ]
     assert chat.seen[-1][-1] == {"role": "user", "content": LAST_STEP_HINT}
     assert all(LAST_STEP_HINT not in str(messages) for messages in chat.seen[:-1])
@@ -337,7 +342,7 @@ def test_with_one_step_only_the_ending_tools_are_offered_at_once() -> None:
 
     run_agent("How high?", chat, box(), max_steps=1)
 
-    assert [names(tools) for tools in chat.tools] == [["answer", "ask_user"]]
+    assert [names(tools) for tools in chat.tools] == [["answer", "ask_user", "build_checklist"]]
 
 
 # ask_user
@@ -407,3 +412,135 @@ def test_the_question_is_remembered_as_the_assistant_message() -> None:
         "role": "assistant",
         "content": "On a scaffold, at an edge or on a ladder?",
     }
+
+
+# build_checklist
+
+
+def checklist_call(
+    items: list[dict[str, str]] | None = None, title: str = "Guardrails"
+) -> ToolCall:
+    if items is None:
+        items = [{"text": "Top rail 42 inches", "citation": "1926.502(b)(1)"}]
+    return ToolCall("c1", "build_checklist", json.dumps({"title": title, "items": items}))
+
+
+SEEN = {"1926.502(b)(1)", "1926.502(c) (part 1)"}
+TOP = ChecklistItem("Top rail 42 inches", "1926.502(b)(1)")
+NETS = ChecklistItem("Nets near the work", "1926.502(c)")
+
+
+def test_items_that_cite_what_the_tools_showed_have_no_problems() -> None:
+    assert check_items([TOP, NETS], SEEN) == []
+
+
+def test_an_item_without_a_citation_is_a_problem() -> None:
+    assert check_items([TOP, ChecklistItem("Wear a hat", "")], SEEN) == ["item 2 has no citation"]
+
+
+def test_an_item_citing_a_section_nobody_showed_is_a_problem() -> None:
+    items = [ChecklistItem("Midrail 21 inches", "1926.502(b)(2)"), TOP]
+
+    assert check_items(items, SEEN) == [
+        "item 1 cites a section that the tools did not show: 1926.502(b)(2)"
+    ]
+
+
+def test_each_item_has_at_most_one_problem_and_the_numbers_follow_the_order() -> None:
+    items = [TOP, ChecklistItem("x", ""), ChecklistItem("y", "1926.999"), NETS]
+
+    assert check_items(items, SEEN) == [
+        "item 2 has no citation",
+        "item 3 cites a section that the tools did not show: 1926.999",
+    ]
+
+
+def test_a_checklist_is_rendered_as_a_title_and_a_line_for_each_item() -> None:
+    text = render_checklist("Guardrails", [TOP, ChecklistItem("Wear a hat", "")])
+
+    assert text == "Guardrails\n- Top rail 42 inches (1926.502(b)(1))\n- Wear a hat"
+
+
+def test_a_checklist_call_gives_an_answer_with_the_items_and_their_citations() -> None:
+    items = [
+        {"text": "Top rail 42 inches", "citation": "[1926.502(b)(1)]"},
+        {"text": "Rail strong enough", "citation": "1926.502(b)(1)"},
+    ]
+
+    made = read_checklist_call(checklist_call(items), SEEN)
+
+    assert not isinstance(made, str)
+    answer, kept = made
+    assert answer.answered
+    assert answer.citations == ("1926.502(b)(1)",)
+    assert answer.problems == ()
+    assert answer.text.startswith("Guardrails\n- Top rail 42 inches (1926.502(b)(1))")
+    assert kept == (TOP, ChecklistItem("Rail strong enough", "1926.502(b)(1)"))
+
+
+def test_a_checklist_call_reports_the_problems_of_its_items() -> None:
+    made = read_checklist_call(checklist_call([{"text": "x", "citation": "1926.999"}]), SEEN)
+
+    assert not isinstance(made, str)
+    assert made[0].problems == ("item 1 cites a section that the tools did not show: 1926.999",)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "not json",
+        "[]",
+        json.dumps({"title": "", "items": [{"text": "x", "citation": "y"}]}),
+        json.dumps({"title": "T", "items": []}),
+        json.dumps({"title": "T", "items": "x"}),
+        json.dumps({"title": "T", "items": [{"text": "x"}]}),
+        json.dumps({"title": "T", "items": [{"text": " ", "citation": "y"}]}),
+        json.dumps({"title": "T", "items": ["x"]}),
+        json.dumps({"title": "T", "items": [{"text": "x", "citation": "y"}] * 9}),
+    ],
+)
+def test_a_checklist_call_that_is_not_in_the_format_is_an_error_for_the_model(
+    arguments: str,
+) -> None:
+    made = read_checklist_call(ToolCall("c1", "build_checklist", arguments), SEEN)
+
+    assert isinstance(made, str) and made.startswith("error:")
+
+
+def test_a_checklist_ends_the_turn_with_its_items() -> None:
+    chat = FakeChat(calls(search()), calls(checklist_call()))
+
+    result = run_agent("Make a checklist for guardrails.", chat, box())
+
+    assert result.steps == 2
+    assert result.tools == ("search_rules", "build_checklist")
+    assert result.items == (TOP,)
+    assert result.answer.answered and not result.asked
+    assert result.answer.problems == ()
+
+
+def test_a_checklist_item_that_no_tool_showed_is_kept_and_marked() -> None:
+    wrong = checklist_call([{"text": "Midrail 21 inches", "citation": "1926.502(b)(2)"}])
+
+    result = run_agent("Make a checklist.", FakeChat(calls(wrong)), box())
+
+    assert len(result.items) == 1
+    assert result.answer.problems == (
+        "item 1 cites a section that the tools did not show: 1926.502(b)(2)",
+    )
+
+
+def test_a_checklist_with_too_many_items_goes_back_to_the_model() -> None:
+    many = checklist_call([{"text": "x", "citation": "1926.502(b)(1)"}] * 9)
+    chat = FakeChat(calls(search()), calls(many), calls(checklist_call()))
+
+    result = run_agent("Make a checklist.", chat, box())
+
+    assert result.items == (TOP,)
+    assert chat.seen[2][-1]["content"].startswith("error: a checklist has at most 8 items")
+
+
+def test_a_turn_that_did_not_build_a_checklist_has_no_items() -> None:
+    result = run_agent("How high?", FakeChat(calls(answer_call())), box())
+
+    assert result.items == ()

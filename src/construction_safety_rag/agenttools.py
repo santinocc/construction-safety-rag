@@ -1,4 +1,4 @@
-"""The tools the agent may call: search the rules, open a section, answer, or ask the user.
+"""The tools the agent may call: search the rules, open a section, answer, ask, or make a checklist.
 
 A tool never raises for what the model did wrong (an unknown tool, bad arguments, a section that
 does not exist): it answers with a text that starts with "error:" and says what to fix, because
@@ -8,6 +8,7 @@ so that the answer's citations can be checked against what the agent really saw.
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from construction_safety_rag.answer import ANSWER_SCHEMA, TOP_K, Retriever, format_context
@@ -72,7 +73,47 @@ ASK_USER = _spec(
     "question",
     "the question for the user, such as 'Is the worker on a scaffold, at an edge, or on a ladder?'",
 )
-TOOLS = [SEARCH_RULES, OPEN_SECTION, ANSWER, ASK_USER]
+CHECKLIST_TOOL = "build_checklist"
+MAX_ITEMS = 8  # a long checklist is a long reply, and the free tier allows few tokens a minute
+CHECKLIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "items": {
+            "type": "array",
+            "maxItems": MAX_ITEMS,
+            "items": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "citation": {"type": "string"}},
+                "required": ["text", "citation"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["title", "items"],
+    "additionalProperties": False,
+}
+# The third tool that ends a turn: a checklist whose every item names the section it comes from,
+# so that each item can be checked against what the tools showed.
+BUILD_CHECKLIST = {
+    "type": "function",
+    "function": {
+        "name": CHECKLIST_TOOL,
+        "description": "Give the final answer as a checklist, once, when the user asks for one: "
+        f"a short title and at most {MAX_ITEMS} items, each one rule of the text with the label "
+        "of the section it comes from.",
+        "parameters": CHECKLIST_SCHEMA,
+    },
+}
+TOOLS = [SEARCH_RULES, OPEN_SECTION, ANSWER, ASK_USER, BUILD_CHECKLIST]
+
+
+@dataclass(frozen=True)
+class ChecklistItem:
+    """One line of a checklist: what to check, and the section that says so."""
+
+    text: str
+    citation: str
 
 
 class ToolBox:

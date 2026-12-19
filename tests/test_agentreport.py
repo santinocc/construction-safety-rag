@@ -4,8 +4,10 @@ from construction_safety_rag.agenteval import TurnRun
 from construction_safety_rag.agentreport import (
     format_agent_summary,
     format_ask_lines,
+    format_checklist_lines,
     format_turns,
 )
+from construction_safety_rag.agenttools import ChecklistItem
 from construction_safety_rag.answer import Answer
 
 COVERED = Turn("a?", "answerable", ("1926.501(b)(1)",), ("6 feet",), ("search_rules",))
@@ -175,3 +177,68 @@ def test_the_summary_shows_the_ask_lines_after_the_behaviour_line() -> None:
 
     assert lines[1].startswith("  turns without behaviour problems")
     assert lines[2] == "  asked when it should not: 0/1 (0%-79%)"
+
+
+# checklists
+
+LISTING = Turn(
+    "l?", "answerable", ("1926.502(b)(1)",), ("42 inches",), ("search_rules", "build_checklist")
+)
+
+
+def make_list(
+    turn: Turn = LISTING,
+    items: tuple[ChecklistItem, ...] = (ChecklistItem("Top rail 42 inches", "1926.502(b)(1)"),),
+    problems: tuple[str, ...] = (),
+    number: int = 1,
+) -> TurnRun:
+    answer = Answer(
+        True, "Rails\n- Top rail 42 inches (1926.502(b)(1))", ("1926.502(b)(1)",), problems
+    )
+    result = AgentResult(answer, 2, ("search_rules", "build_checklist"), items=items)
+    return TurnRun("list", number, turn, result, 2, 0, 1000, 1.0)
+
+
+def test_the_checklist_lines_count_the_checklists_built_when_asked_and_when_not() -> None:
+    runs = [
+        make_list(number=1),  # asked for, built
+        make_run(LISTING, number=2),  # asked for, answered in text
+        make_run(number=3),  # not asked for, answered
+        make_list(COVERED, number=4),  # built when nobody asked
+    ]
+
+    assert format_checklist_lines(runs)[:2] == [
+        "  built a checklist when asked: 1/2 (9%-91%)",
+        "  built a checklist when not asked: 1/2 (9%-91%)",
+    ]
+
+
+def test_the_checklist_lines_count_the_items_with_a_problem() -> None:
+    items = (ChecklistItem("a", "1926.502(b)(1)"), ChecklistItem("b", ""), ChecklistItem("c", "x"))
+    problems = ("item 2 has no citation", "item 3 cites a section that the tools did not show: x")
+    runs = [make_list(items=items, problems=problems), make_list(number=2)]
+
+    assert format_checklist_lines(runs)[-1] == "  checklist items with a problem: 2/4 (15%-85%)"
+
+
+def test_without_checklists_the_asked_line_and_the_items_line_are_left_out() -> None:
+    assert format_checklist_lines([make_run()]) == [
+        "  built a checklist when not asked: 0/1 (0%-79%)",
+    ]
+
+
+def test_the_checklist_lines_of_no_turns_do_not_fail() -> None:
+    assert format_checklist_lines([]) == ["  built a checklist when not asked: 0/0 (0%-100%)"]
+
+
+def test_a_checklist_turn_has_its_facts_and_sections_counted_like_an_answer() -> None:
+    line = format_turns([make_list()])
+
+    assert "answered" in line and "cited 1/1" in line
+    assert "facts 1/1" in line
+
+
+def test_the_summary_shows_the_checklist_lines_after_the_ask_lines() -> None:
+    lines = format_agent_summary([make_run()]).splitlines()
+
+    assert lines[4] == "  built a checklist when not asked: 0/1 (0%-79%)"

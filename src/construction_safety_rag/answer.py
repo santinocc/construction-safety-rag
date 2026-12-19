@@ -227,6 +227,7 @@ def answer_question(
     min_hit_score: float | None = None,
     system: str | None = None,
     not_covered: str = NOT_COVERED,
+    search_question: str | None = None,
 ) -> Answer:
     """Answers a question from the regulations.
 
@@ -240,13 +241,16 @@ def answer_question(
     to the model, which writes in the style of `level`, and the answer gets `problems` when it is
     an answer without citations, or cites a path that was not among the chunks. `system` replaces
     the whole system prompt (the Japanese rules use JAPANESE_PROMPT), and `not_covered` is the
-    text of a refusal that the checks make without the model.
+    text of a refusal that the checks make without the model. `search_question`, when given, is
+    what the checks and the search use instead of the question (the English translation of a
+    Spanish question); the model still reads the question itself.
     """
     system = system or system_prompt(level)
-    keyword_hits = search(index, question, 1)
+    searched = search_question or question
+    keyword_hits = search(index, searched, 1)
     if not keyword_hits or keyword_hits[0].score < min_score:
         return Answer(False, not_covered, ())
-    hits = retrieve(question, top_k) if retrieve else search(index, question, top_k)
+    hits = retrieve(searched, top_k) if retrieve else search(index, searched, top_k)
     if not hits or (min_hit_score is not None and below_gate(hits, min_hit_score)):
         return Answer(False, not_covered, ())
     user = USER_TEMPLATE.format(context=format_context(hits), question=question)

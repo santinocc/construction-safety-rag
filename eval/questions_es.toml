@@ -1,0 +1,169 @@
+# The evaluation questions in Spanish, for the US rules (OSHA 29 CFR 1926, subparts L, M, P, X), in
+# the same format as eval/questions.toml. Check the file with:
+#   uv run csrag eval-check --file eval/questions_es.toml
+#
+# Each question translates one of eval/questions.toml (its id with "es-" before it), with the same
+# kind, split and expected sections, so the two languages can be compared question by question.
+# Twenty of the 41 were chosen, most with a number as key fact: a number does not depend on how a
+# word is translated. Key facts accept the Spanish and the English unit, as an answer in Spanish
+# may keep "feet": "6 pies|6 feet|6 ft".
+#
+# The questions were translated by Claude Code; the author, a native speaker, reviewed the Spanish
+# wording before any run and changed nothing.
+
+# dev: answerable
+
+[[question]]
+id = "es-fall-protection-height"
+text = "¿Desde qué altura sobre un nivel inferior hay que proteger contra caídas a un trabajador que está en un borde sin protección?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(b)(1)"]
+key_facts = ["6 pies|6 feet|6 ft"]
+
+[[question]]
+id = "es-excavation-no-protection-depth"
+text = "¿Qué tan poco profunda tiene que ser una zanja para que no haga falta un sistema de protección contra derrumbes?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.652(a)(1)"]
+key_facts = ["5 pies|5 feet|5 ft"]
+
+[[question]]
+id = "es-trench-exit"
+text = "¿Qué tan cerca debe estar una salida para los trabajadores que están en una zanja profunda?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.651(c)(2)"]
+key_facts = ["25 pies|25 feet|25 ft", "4 pies|4 feet|4 ft"]
+
+[[question]]
+id = "es-deep-excavation-oxygen"
+text = "Si una excavación es muy profunda, ¿tengo que preocuparme de que haya suficiente oxígeno?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.651(g)(1)"]
+key_facts = ["19.5|19,5", "4 pies|4 feet|4 ft"]
+
+[[question]]
+id = "es-excavation-guardrails"
+text = "¿Necesito barandales alrededor de un hoyo excavado?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.501(b)(7)"]
+key_facts = ["6 pies|6 feet|6 ft"]
+notes = "the English question also has the key fact 'barricades'; only the number is kept, as a word depends on the translation"
+
+[[question]]
+id = "es-access-not-a-stairway"
+text = "¿Puedo subir al siguiente piso por un acceso que no sea una escalera?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1051(a)"]
+key_facts = ["19 pulgadas|19 inches|19 in"]
+
+[[question]]
+id = "es-thin-planks"
+text = "¿Puedo armar la plataforma de un andamio con tablas delgadas que encontré en la obra?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.451(a)(1)"]
+key_facts = ["4 veces|cuatro veces|4 times|four times"]
+
+[[question]]
+id = "es-temporary-stair-dimensions"
+text = "¿Es cierto que las escaleras provisionales no tienen medidas obligatorias?"
+kind = "answerable"
+split = "dev"
+expected_sections = ["1926.1052(a)(1)", "1926.1052(a)(2)", "1926.1052(a)(3)"]
+key_facts = ["30 pulgadas|30 inches|30 in"]
+
+# dev: not covered
+
+[[question]]
+id = "es-scaffold-required-height"
+text = "¿A partir de qué altura de un edificio es obligatorio usar un andamio?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss, as in English: no rule says from which building height a scaffold is required"
+
+[[question]]
+id = "es-laser-protection"
+text = "¿Necesito algún tipo especial de protección contra los láseres?"
+kind = "not_covered"
+split = "dev"
+
+[[question]]
+id = "es-sneakers"
+text = "¿Está bien usar tenis en la obra?"
+kind = "not_covered"
+split = "dev"
+
+[[question]]
+id = "es-shoring-open-days"
+text = "¿Cuántos días puede quedar abierta una zanja con apuntalamiento antes de tener que rellenarla?"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: there are rules on shoring, but none on how many days a trench may stay open"
+
+# test: answerable
+
+[[question]]
+id = "es-spoil-pile-distance"
+text = "¿A qué distancia del borde de una zanja tengo que dejar los materiales almacenados?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.651(j)(2)"]
+key_facts = ["2 pies|2 feet|2 ft"]
+
+[[question]]
+id = "es-guardrail-lateral-load"
+text = "¿Es suficiente un barandal si solo aguanta 2 libras cuando alguien lo empuja de lado?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.502(b)(3)"]
+key_facts = ["200 libras|200 pounds|200 lb"]
+
+[[question]]
+id = "es-narrow-scaffold-platform"
+text = "Si no tengo suficientes tablones, ¿puedo hacer más angosta la plataforma del andamio?"
+kind = "answerable"
+split = "test"
+expected_sections = ["1926.451(b)(2)"]
+key_facts = ["18 pulgadas|18 inches|18 in"]
+
+[[question]]
+id = "es-fall-protection-start-height"
+text = "¿A qué altura empieza a ser obligatoria la protección contra caídas?"
+kind = "ambiguous"
+split = "test"
+expected_sections = ["1926.501(b)(1)", "1926.451(g)(1)", "1926.1053(a)(19)"]
+key_facts = ["6 pies|6 feet|6 ft", "10 pies|10 feet|10 ft", "24 pies|24 feet|24 ft"]
+
+# test: not covered
+
+[[question]]
+id = "es-portable-ladder-max-height"
+text = "¿Cuál es la altura máxima que puede alcanzar una escalera portátil?"
+kind = "not_covered"
+split = "test"
+notes = "near miss, as in English"
+
+[[question]]
+id = "es-personal-fine"
+text = "¿Me puede multar OSHA personalmente si se cae un andamio?"
+kind = "not_covered"
+split = "test"
+
+[[question]]
+id = "es-fire-extinguishers"
+text = "¿Está bien no tener extintores en la obra?"
+kind = "not_covered"
+split = "test"
+
+[[question]]
+id = "es-shield-max-depth"
+text = "¿Cuál es la profundidad máxima de zanja en la que se puede usar una caja de zanja (escudo)?"
+kind = "not_covered"
+split = "test"
+notes = "near miss, as in English: 1926.652(g)(2) lets the dig go 2 feet below the shield, but gives no maximum depth"

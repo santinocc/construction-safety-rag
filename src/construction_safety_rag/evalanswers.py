@@ -23,6 +23,7 @@ from construction_safety_rag.bm25 import Hit, Index, search
 from construction_safety_rag.evalset import Question
 from construction_safety_rag.llm import LLMError
 from construction_safety_rag.llmcache import CachedLLM
+from construction_safety_rag.spanish import Translator
 from construction_safety_rag.trace import TraceWriter
 
 # What a call to the model costs, about: 4 chunks and the question, and the answer. Used only to
@@ -42,6 +43,7 @@ class AnswerRun:
     cached: bool  # the answer came from the cache
     tokens: int  # tokens the call used (0 from the cache or without a call)
     seconds: float
+    searched: str = ""  # the English translation the search used, for a translated question
 
 
 @dataclass(frozen=True)
@@ -62,10 +64,13 @@ def run_question(
     system: str | None = None,
     not_covered: str = NOT_COVERED,
     min_score: float = MIN_SCORE,
+    translate: Translator | None = None,
 ) -> AnswerRun:
     """Asks one question the way `csrag ask` does, and records what happened.
 
-    `system`, `not_covered` and `min_score` are those of the jurisdiction (see `answer_question`).
+    `system`, `not_covered` and `min_score` are those of the jurisdiction or the language (see
+    `answer_question`). With `translate`, the question is first translated into English and the
+    search uses the translation; the tokens of the translation are counted in `tokens`.
     """
     sent: list[Hit] = []
 
@@ -74,8 +79,10 @@ def run_question(
         sent[:] = hits
         return hits
 
-    calls_before = llm.calls
     started = time.monotonic()
+    searched = translate(question.text) if translate else ""
+    translation_tokens = translate.tokens if translate else 0
+    calls_before = llm.calls
     answer = answer_question(
         question.text,
         index,
@@ -87,10 +94,11 @@ def run_question(
         min_hit_score=min_hit_score,
         system=system,
         not_covered=not_covered,
+        search_question=searched or None,
     )
     seconds = time.monotonic() - started
     called = llm.calls > calls_before
-    best = search(index, question.text, 1)
+    best = search(index, searched or question.text, 1)
     return AnswerRun(
         question=question,
         answer=answer,
@@ -98,8 +106,9 @@ def run_question(
         gate_score=best[0].score if best else 0.0,
         called_model=called,
         cached=called and llm.last_hit,
-        tokens=llm.last_tokens if called else 0,
+        tokens=(llm.last_tokens if called else 0) + translation_tokens,
         seconds=seconds,
+        searched=searched,
     )
 
 
@@ -121,6 +130,7 @@ def trace_record(
         "cached": run.cached,
         "tokens": run.tokens,
         "seconds": round(run.seconds, 2),
+        "searched": run.searched,
         "answered": run.answer.answered,
         "answer": run.answer.text,
         "citations": list(run.answer.citations),
@@ -144,6 +154,7 @@ def evaluate_answers(
     system: str | None = None,
     not_covered: str = NOT_COVERED,
     min_score: float = MIN_SCORE,
+    translate: Translator | None = None,
 ) -> Evaluation:
     """Asks the questions in order and stops, without asking more, before the budget is passed.
 
@@ -176,6 +187,7 @@ def evaluate_answers(
                 system=system,
                 not_covered=not_covered,
                 min_score=min_score,
+                translate=translate,
             )
         except LLMError as error:
             return Evaluation(tuple(runs), stopped_early=True, error=str(error))
@@ -211,4 +223,5 @@ def run_from_record(record: Mapping[str, Any], questions: Mapping[str, Question]
         cached=bool(record["cached"]),
         tokens=int(record["tokens"]),
         seconds=float(record["seconds"]),
+        searched=str(record.get("searched", "")),
     )

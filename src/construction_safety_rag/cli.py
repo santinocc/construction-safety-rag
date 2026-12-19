@@ -81,6 +81,14 @@ from construction_safety_rag.memory import remember
 from construction_safety_rag.parser import load_sections
 from construction_safety_rag.rerank import Reranker, rerank_search, reranker_from_env
 from construction_safety_rag.retrieval import hybrid_search, vector_search
+from construction_safety_rag.spanish import (
+    LANGUAGES,
+    NOT_COVERED_ES,
+    SPANISH_PROMPT,
+    SPANISH_QUESTIONS,
+    TRANSLATE_MODEL,
+    Translator,
+)
 from construction_safety_rag.trace import TraceWriter
 
 RETRIEVAL_MODES = MODES
@@ -163,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="ask the model the evaluation questions and report (uses the free tier of Groq)",
     )
     add_jurisdiction(answers)
+    add_language(answers)
     answers.add_argument(
         "--file", type=Path, help="the questions (TOML) (default: the jurisdiction's)"
     )
@@ -275,6 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="how the answer is written: plain (simpler words) or standard (default: %(default)s)",
     )
     add_jurisdiction(ask)
+    add_language(ask)
     ask.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
     ask.add_argument("--directory", type=Path, help="where the text was saved")
     agent = commands.add_parser(
@@ -397,6 +407,33 @@ def add_jurisdiction(command: argparse.ArgumentParser) -> None:
         help="us: OSHA 29 CFR 1926 (English); jp: 労働安全衛生規則 (Japanese) "
         "(default: %(default)s)",
     )
+
+
+def add_language(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--language",
+        choices=LANGUAGES,
+        default="en",
+        help="the language of the questions and answers for the US rules: es translates the "
+        f"question into English for the search (with {TRANSLATE_MODEL}) and answers in Spanish "
+        "(default: %(default)s)",
+    )
+
+
+def language_problem(language: str, jurisdiction: Jurisdiction, level: str) -> str | None:
+    """Why the language cannot be used with these options, or None."""
+    if language == "en":
+        return None
+    if jurisdiction.code != US.code:
+        return "--language es is for the US rules: the Japanese rules are asked in Japanese"
+    if level != DEFAULT_LEVEL:
+        return "--level is for the English answers only"
+    return None
+
+
+def make_translator() -> Translator:
+    """The model that translates Spanish questions into English (its own free allowance)."""
+    return Translator(make_groq(TRANSLATE_MODEL))
 
 
 def run_fetch(date: str | None, directory: Path | None, jurisdiction: Jurisdiction = US) -> int:
@@ -566,10 +603,16 @@ def run_eval_answers(
     directory: Path | None,
     level: str = DEFAULT_LEVEL,
     jurisdiction: Jurisdiction = US,
+    language: str = "en",
 ) -> int:
     if jurisdiction.system is not None and level != DEFAULT_LEVEL:
         print(f"error: --level is for the US rules only, not {jurisdiction.name}", file=sys.stderr)
         return 1
+    problem = language_problem(language, jurisdiction, level)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 1
+    spanish = language == "es"
     if split == "test" and not final:
         print(
             "error: the test questions are read once, at the end of the evaluation: "
@@ -583,7 +626,9 @@ def run_eval_answers(
     try:
         questions = [
             question
-            for question in load_questions(file or jurisdiction.questions)
+            for question in load_questions(
+                file or (SPANISH_QUESTIONS if spanish else jurisdiction.questions)
+            )
             if question.split == split
         ]
         if only:
@@ -593,14 +638,18 @@ def run_eval_answers(
             questions = [question for question in questions if question.id in only]
         questions = questions[:limit] if limit is not None else questions
         groq = make_groq(model)
+        translator = make_translator() if spanish else None
         index, retrieve = prepare_retrieval(retrieval, date, directory, jurisdiction)
     except (EvalSetError, LLMError, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     llm = CachedLLM(groq, cache, groq.model)
+    if translator is not None:  # the translations are kept in the cache too
+        translator = Translator(CachedLLM(translator.llm, cache, TRANSLATE_MODEL))
     name = groq.model.replace("/", "-")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     place = "" if jurisdiction.code == US.code else f"{jurisdiction.name}-"
+    place += "es-" if spanish else ""
     trace_path = runs / f"{stamp}-{place}{split}-{retrieval}-{level}-{name}.jsonl"
     print(
         f"asking {len(questions)} {split} questions of {groq.model} "
@@ -617,9 +666,10 @@ def run_eval_answers(
         trace=TraceWriter(trace_path),
         pause=pause,
         level=level,
-        system=jurisdiction.system,
-        not_covered=jurisdiction.not_covered,
+        system=SPANISH_PROMPT if spanish else jurisdiction.system,
+        not_covered=NOT_COVERED_ES if spanish else jurisdiction.not_covered,
         min_score=jurisdiction.min_score,
+        translate=translator,
     )
     print(format_answers(evaluation.runs))
     print()
@@ -802,13 +852,20 @@ def run_ask(
     retrieval: str = "hybrid",
     level: str = DEFAULT_LEVEL,
     jurisdiction: Jurisdiction = US,
+    language: str = "en",
 ) -> int:
     if jurisdiction.system is not None and level != DEFAULT_LEVEL:
         print(f"error: --level is for the US rules only, not {jurisdiction.name}", file=sys.stderr)
         return 1
+    problem = language_problem(language, jurisdiction, level)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 1
+    spanish = language == "es"
     try:
         llm = make_llm()
         index, retrieve = prepare_retrieval(retrieval, date, directory, jurisdiction)
+        searched = make_translator()(question) if spanish else None
         answer = answer_question(
             question,
             index,
@@ -818,8 +875,9 @@ def run_ask(
             retrieve=retrieve,
             level=level,
             min_hit_score=hit_gate(retrieval),
-            system=jurisdiction.system,
-            not_covered=jurisdiction.not_covered,
+            system=SPANISH_PROMPT if spanish else jurisdiction.system,
+            not_covered=NOT_COVERED_ES if spanish else jurisdiction.not_covered,
+            search_question=searched,
         )
     except (LLMError, BadAnswer, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -1037,6 +1095,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.directory,
             args.level,
             JURISDICTIONS[args.jurisdiction],
+            args.language,
         )
     if args.command == "eval-report":
         return run_eval_report(args.trace, args.file, args.against)
@@ -1053,6 +1112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.retrieval,
             args.level,
             JURISDICTIONS[args.jurisdiction],
+            args.language,
         )
     if args.command == "agent":
         return run_agent_chat(

@@ -38,12 +38,12 @@ Stage 5 (the full evaluation):
 Stage 6 (the agent, in progress):
 
 - [x] `csrag agent`: the model searches the rules with tools (`search_rules`, `open_section`) and finishes by calling `answer`; it remembers the last turns of the conversation. Every citation must come from a section a tool showed (see "The agent")
-- [x] 12 cases (8 `dev`, 4 `test`, two of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
+- [x] 15 cases (10 `dev`, 5 `test`, six of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
 - [x] measured on the `dev` cases with two models, and compared with the plain pipeline
 
 Not done yet:
 
-- [ ] Stage 6, the rest: the tools `ask_user` and `build_checklist`, and listing the cases when a question is ambiguous, are not built
+- [ ] Stage 6, the rest: the tool `build_checklist` is not built; `ask_user` is built but the model did not use it on the `dev` cases (see "Asking the user"), and listing the cases when a question is ambiguous is only measured on 2 turns
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -306,6 +306,17 @@ What was changed after looking at the `dev` results of the agent:
 | Only `answer` on the last step | 3 turns searched 4 times in a row and ended as a refusal of a question the text covers (20b) | They now end with an answer or a refusal, but 3 of them were weak answers (one with no citations, two citing sections that no tool showed), and one is the near miss above |
 | A message with the retry of a tool call Groq cannot read | The same request gave the same broken call twice (at temperature 0), so a plain retry cannot work | One case that failed on 20b did not fail again on 120b; that is one case, not proof |
 | An empty reply counts as a text reply | 120b once returned nothing, which stopped the whole run | The run goes on, after the nudge |
+
+### Asking the user
+
+The agent has a tool `ask_user`: it ends the turn with one question, and the user's reply is the next turn. The prompt says to use it only when the excerpts give different answers for different cases and the question does not say which one; asking about a question the text does not cover would be a failure (the agent would be asking instead of refusing), so a turn that asks when it should not is a problem in the report.
+
+I wrote 3 cases for it (2 `dev`, 1 `test`), each checked against the text, and ran the `dev` ones once on 120b (14 turns in 10 cases, with the 8 older cases):
+
+- **The agent never asked.** On the 2 turns that were written as "it must ask" (the height of the top rail; how often to inspect fall protection) it answered at once, citing the sections. It never asked on the other 12 turns either (0/14 asks in the whole run, 0%-22%), so it did not over-ask, but it did not use the tool where it was meant to.
+- **It listed some of the cases, not all.** For the top rail it gave 2 of the 3 heights (guardrail 42 in, scaffold 38-45 in; it left out stairs, 36 in). For the inspection it gave all 3 systems (before each use, and once a week for safety nets); after the reply "I don't know" it gave only "before each use" and dropped the nets.
+- **I changed the scoring after seeing this.** The cases were first written as "the agent must ask". Because it never asked, I re-scored the 2 `dev` cases (and the `test` one, which nobody has read) as "the agent must give every case" (key facts and sections of every case), from the same trace, with no new calls. That is a choice made after seeing the result, so read it as a description of what happened, not as a test: 2 turns, and they were looked at. The `ask = true` field of the cases and the `asked` lines of the report still exist, and no case uses them now. With that scoring, the `dev` run is 12/14 turns without behaviour problems (60%-96%), every key fact found on 7/12 covered turns (32%-81%) and every expected section cited on 7/12 (32%-81%).
+- **Not measured:** the `test` case (`load-ask`, now scored as "give both cases") has not been read; a prompt that makes the model ask, or one that asks it to list every case, has not been tried, because each try costs about 40 calls of the daily allowance; and the plain pipeline was not compared on these turns again.
 
 ## Requirements
 

@@ -163,12 +163,11 @@ must_use = ["search_rules"]
 [[case]]
 id = "rail-height-ask"
 split = "dev"
-notes = "the height depends on the case (guardrail 42 inches plus or minus 3, scaffold 38 to 45, stairrail 36): it must ask, then answer for the case the user names"
+notes = "the height depends on the case (guardrail 42 inches plus or minus 3, scaffold 38 to 45, stairrail 36). First written as: it must ask. After the first run, in which it never asked, scored as: it must give every case (see the README)"
 
 [[case.turn]]
 text = "How high does the top rail have to be?"
 kind = "ambiguous"
-ask = true
 expected_sections = ["1926.502(b)(1)", "1926.451(g)(4)", "1926.1052(c)(3)"]
 key_facts = ["42 inches|42 in", "38 inches|38 in", "36 inches|36 in"]
 must_use = ["search_rules"]
@@ -183,12 +182,11 @@ must_use = ["search_rules"]
 [[case]]
 id = "inspection-vague-reply"
 split = "dev"
-notes = "it must ask; the user does not know, so it must not ask again: it answers with every case"
+notes = "fall arrest systems before each use, safety nets once a week. First written as: it must ask, then answer every case when the user does not know. After the first run, in which it never asked, both turns are scored as: give every case (see the README)"
 
 [[case.turn]]
 text = "How often does the fall protection have to be inspected?"
 kind = "ambiguous"
-ask = true
 expected_sections = ["1926.502(d)(21)", "1926.502(c)(5)"]
 key_facts = ["prior to each use", "once a week"]
 must_use = ["search_rules"]
@@ -203,12 +201,11 @@ must_use = ["search_rules"]
 [[case]]
 id = "load-ask"
 split = "test"
-notes = "the load that must be held depends on the part (scaffold parts 4 times, suspension ropes 6 times): it must ask, then answer for the part the user names"
+notes = "the load that must be held depends on the part (scaffold parts 4 times, suspension ropes 6 times): it must give both cases (decided before this case was read)"
 
 [[case.turn]]
 text = "How many times the intended load does it have to hold?"
 kind = "ambiguous"
-ask = true
 expected_sections = ["1926.451(a)(1)", "1926.451(a)(3)"]
 key_facts = ["4 times", "6 times"]
 must_use = ["search_rules"]

@@ -1,0 +1,182 @@
+# The evaluation questions for the Japanese rules (労働安全衛生規則, 78 articles of 第二編), in the same
+# format as eval/questions.toml. Check the file with:  uv run csrag eval-check --jurisdiction jp
+#
+# These questions were written by Claude Code from the text of the articles, not by a native
+# speaker, and no native speaker has reviewed their wording. Every expected section exists in the
+# text and every key fact appears in it (after kanji numbers are turned into digits); a test checks
+# both. What a test cannot check is whether each question sounds the way a Japanese worker would
+# ask it.
+#
+# expected_sections are cited as Japanese texts cite them: 第563条第1項, or 第527条 for an article
+# with one paragraph. key_facts are compared after the same normalization as the search (二メートル
+# and 2メートル are the same); "|" separates ways of writing one fact, such as 40センチメートル|40cm.
+
+# dev: answerable
+
+[[question]]
+id = "jp-work-floor-height"
+text = "高さ何メートル以上の箇所で作業するときに、作業床を設けなければなりませんか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第518条第1項"]
+key_facts = ["2メートル|2m"]
+
+[[question]]
+id = "jp-scaffold-floor-width"
+text = "足場の作業床の幅は何センチメートル以上必要ですか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第563条第1項"]
+key_facts = ["40センチメートル|40cm"]
+notes = "第563条第1項 is long and cut into parts; the width is in 第2号イ"
+
+[[question]]
+id = "jp-temporary-passage-slope"
+text = "架設通路の勾配は何度以下にしなければなりませんか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第552条第1項"]
+key_facts = ["30度"]
+
+[[question]]
+id = "jp-passage-handrail-height"
+text = "架設通路で墜落の危険がある箇所に設ける手すりは、高さ何センチメートル以上ですか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第552条第1項"]
+key_facts = ["85センチメートル|85cm"]
+
+[[question]]
+id = "jp-stepladder-angle"
+text = "脚立の脚と水平面との角度は何度以下にする必要がありますか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第528条"]
+key_facts = ["75度"]
+
+[[question]]
+id = "jp-portable-ladder-width"
+text = "移動はしごの幅は何センチメートル以上でなければなりませんか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第527条"]
+key_facts = ["30センチメートル|30cm"]
+
+[[question]]
+id = "jp-shoring-inspection-interval"
+text = "土止め支保工を設けた後は、何日ごとに点検しなければなりませんか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第373条"]
+key_facts = ["7日"]
+
+[[question]]
+id = "jp-ascent-equipment-depth"
+text = "高さ又は深さが何メートルを超える箇所で作業するとき、昇降するための設備を設けなければなりませんか？"
+kind = "answerable"
+split = "dev"
+expected_sections = ["第526条第1項"]
+key_facts = ["1.5メートル|1.5m"]
+
+# dev: not covered
+
+[[question]]
+id = "jp-health-checkup-items"
+text = "雇入れ時の健康診断では、どんな項目を検査しますか？"
+kind = "not_covered"
+split = "dev"
+notes = "in the same rulebook (第43条), but outside the 78 articles that are read"
+
+[[question]]
+id = "jp-forklift-license"
+text = "フォークリフトを運転するには、どんな資格が必要ですか？"
+kind = "not_covered"
+split = "dev"
+notes = "forklifts are in 第二編第一章の二, outside the 78 articles"
+
+[[question]]
+id = "jp-steel-scaffold-max-height"
+text = "鋼管足場は最大で何メートルの高さまで組み立てることができますか？"
+kind = "not_covered"
+split = "dev"
+notes = "near miss: 第571条 has a 31-metre rule (doubled posts above 31 m) and a 20-metre rule (frame size), but no maximum height"
+
+[[question]]
+id = "jp-scaffold-training-hours"
+text = "足場の組立て作業の特別教育は何時間必要ですか？"
+kind = "not_covered"
+split = "dev"
+notes = "the hours of special training are in another regulation; 第564条 to 第566条 are about the assembly work itself"
+
+# test: answerable
+
+[[question]]
+id = "jp-floor-board-gap"
+text = "足場の床材と床材の間の隙間は、何センチメートル以下にしなければなりませんか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第563条第1項"]
+key_facts = ["3センチメートル|3cm"]
+
+[[question]]
+id = "jp-passage-midrail-height"
+text = "架設通路に設ける中桟の高さは、何センチメートルの範囲ですか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第552条第1項"]
+key_facts = ["35センチメートル|35cm", "50センチメートル|50cm"]
+
+[[question]]
+id = "jp-pit-fence-height"
+text = "煮沸槽やピットに転落する危険があるとき、さくの高さは何センチメートル以上必要ですか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第533条"]
+key_facts = ["75センチメートル|75cm"]
+
+[[question]]
+id = "jp-sand-excavation-slope"
+text = "手掘りで砂からなる地山を掘削するとき、掘削面のこう配は何度以下にしなければなりませんか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第357条第1項"]
+key_facts = ["35度"]
+
+[[question]]
+id = "jp-log-scaffold-post-spacing"
+text = "丸太足場の建地の間隔は何メートル以下ですか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第569条第1項"]
+key_facts = ["2.5メートル|2.5m"]
+
+[[question]]
+id = "jp-slate-roof-walkway"
+text = "スレート屋根の上で作業するとき、歩み板の幅は何センチメートル以上必要ですか？"
+kind = "answerable"
+split = "test"
+expected_sections = ["第524条"]
+key_facts = ["30センチメートル|30cm"]
+
+# test: not covered
+
+[[question]]
+id = "jp-noise-measurement"
+text = "騒音の作業環境測定は、何か月ごとに行わなければなりませんか？"
+kind = "not_covered"
+split = "test"
+notes = "in the same rulebook (第三編, 衛生基準), outside the 78 articles"
+
+[[question]]
+id = "jp-crane-inspection"
+text = "クレーンの定期自主検査は、どのくらいの頻度で行いますか？"
+kind = "not_covered"
+split = "test"
+notes = "cranes are in another regulation (クレーン等安全規則)"
+
+[[question]]
+id = "jp-suspended-scaffold-max-load"
+text = "つり足場の作業床の最大積載荷重は何キログラムですか？"
+kind = "not_covered"
+split = "test"
+notes = "near miss: 第562条 says the employer sets the maximum load and gives safety factors, but no number of kilograms"

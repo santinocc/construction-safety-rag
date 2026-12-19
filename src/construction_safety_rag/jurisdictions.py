@@ -23,6 +23,8 @@ class Jurisdiction:
     max_chars: int  # the longest chunk, in characters
     tokenizer: Callable[[str], list[str]]  # how BM25 cuts a text into tokens
     loader: Callable[[Path, str], list[Section]]  # reads the saved text
+    questions: Path  # the evaluation questions
+    modes: tuple[str, ...]  # the ways of searching that work for it
 
     def sections(self, directory: Path | None = None, date: str | None = None) -> list[Section]:
         """The sections (articles) of the saved text; the defaults are this jurisdiction's."""
@@ -39,10 +41,12 @@ class Jurisdiction:
 
 US = Jurisdiction(
     "us", "US", ecfr.ECFR_DATE, Path("data/ecfr"), chunks.MAX_CHARS, bm25.tokenize,
-    parser.load_sections,
+    parser.load_sections, Path("eval/questions.toml"), ("bm25", "vector", "hybrid", "rerank"),
 )  # fmt: skip
+# No reranker: the one we use (ms-marco-MiniLM) was trained on English only.
 JP = Jurisdiction(
     "jp", elaws.JURISDICTION, elaws.ELAWS_DATE, Path("data/elaws"), elaws.MAX_CHARS,
-    japanese.tokenize, elaws.load_sections,
+    japanese.tokenize, elaws.load_sections, Path("eval/questions_ja.toml"),
+    ("bm25", "vector", "hybrid"),
 )  # fmt: skip
 JURISDICTIONS = {jurisdiction.name: jurisdiction for jurisdiction in (US, JP)}

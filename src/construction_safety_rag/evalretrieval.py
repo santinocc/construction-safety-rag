@@ -26,6 +26,7 @@ def make_retrievers(
     embedder: Embedder | None,
     table: str = DEFAULT_TABLE,
     reranker: Reranker | None = None,
+    jurisdiction: str = db.JURISDICTION,
 ) -> dict[str, Retriever]:
     """The search of each mode, by name.
 
@@ -39,11 +40,11 @@ def make_retrievers(
             raise ValueError(f"the mode {mode!r} needs a database connection and an embedder")
         elif mode == "vector":
             retrievers[mode] = lambda question, top_k: vector_search(
-                question, connection, embedder, top_k, table
+                question, connection, embedder, top_k, table, jurisdiction
             )
         elif mode == "hybrid":
             retrievers[mode] = lambda question, top_k: hybrid_search(
-                question, index, connection, embedder, top_k, table=table
+                question, index, connection, embedder, top_k, table=table, jurisdiction=jurisdiction
             )
         elif mode == "rerank":
             if reranker is None:

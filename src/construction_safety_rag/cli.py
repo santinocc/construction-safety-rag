@@ -121,22 +121,20 @@ def build_parser() -> argparse.ArgumentParser:
     index.add_argument("--directory", type=Path, help="where the text was saved")
 
     check = commands.add_parser("eval-check", help="check the file of evaluation questions")
+    add_jurisdiction(check)
     check.add_argument(
-        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+        "--file", type=Path, help="the questions (TOML) (default: the jurisdiction's)"
     )
-    check.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    check.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    check.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    check.add_argument("--directory", type=Path, help="where the text was saved")
 
     measure = commands.add_parser(
         "eval-retrieval",
         help="measure where the right section ranks for each way of searching (no model, free)",
     )
+    add_jurisdiction(measure)
     measure.add_argument(
-        "--file", type=Path, default=Path("eval/questions.toml"), help="the questions (TOML)"
+        "--file", type=Path, help="the questions (TOML) (default: the jurisdiction's)"
     )
     measure.add_argument(
         "--split",
@@ -151,18 +149,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--modes",
         nargs="+",
         choices=MODES,
-        default=list(MODES),
-        help="the ways of searching (default: all; vector and hybrid need the database)",
+        help="the ways of searching (default: all that work for the jurisdiction; vector, hybrid "
+        "and rerank need the database)",
     )
     measure.add_argument(
         "--depth", type=int, default=DEPTH, help="how many chunks each search returns"
     )
-    measure.add_argument(
-        "--date", default=ecfr.ECFR_DATE, help="the date of the text (default: %(default)s)"
-    )
-    measure.add_argument(
-        "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
-    )
+    measure.add_argument("--date", help="the date of the text (default: the jurisdiction's)")
+    measure.add_argument("--directory", type=Path, help="where the text was saved")
 
     answers = commands.add_parser(
         "eval-answers",
@@ -444,13 +438,18 @@ def run_sections(
     return 1
 
 
-def run_eval_check(file: Path, date: str, directory: Path) -> int:
+def run_eval_check(
+    file: Path | None,
+    date: str | None,
+    directory: Path | None,
+    jurisdiction: Jurisdiction = US,
+) -> int:
     try:
-        questions = load_questions(file)
+        questions = load_questions(file or jurisdiction.questions)
     except EvalSetError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    problems = check_questions(questions, known_sections(load_sections(directory, date)))
+    problems = check_questions(questions, known_sections(jurisdiction.sections(directory, date)))
     for problem in problems:
         print(f"problem: {problem}", file=sys.stderr)
     if problems:
@@ -467,13 +466,14 @@ def run_eval_check(file: Path, date: str, directory: Path) -> int:
 
 
 def run_eval_retrieval(
-    file: Path,
+    file: Path | None,
     split: str,
     final: bool,
-    modes: Sequence[str],
+    modes: Sequence[str] | None,
     depth: int,
-    date: str,
-    directory: Path,
+    date: str | None,
+    directory: Path | None,
+    jurisdiction: Jurisdiction = US,
 ) -> int:
     if split == "test" and not final:
         print(
@@ -482,22 +482,46 @@ def run_eval_retrieval(
             file=sys.stderr,
         )
         return 1
+    modes = list(modes or jurisdiction.modes)
+    unusable = [mode for mode in modes if mode not in jurisdiction.modes]
+    if unusable:
+        print(
+            f"error: {', '.join(unusable)} does not work for {jurisdiction.name}: "
+            f"use {', '.join(jurisdiction.modes)}",
+            file=sys.stderr,
+        )
+        return 1
     try:
-        questions = [question for question in load_questions(file) if question.split == split]
+        questions = [
+            question
+            for question in load_questions(file or jurisdiction.questions)
+            if question.split == split
+        ]
         connection = embedder = None
         table = DEFAULT_TABLE
         if any(mode != "bm25" for mode in modes):
             connection = make_connection()
             table = make_spec().table
-            chunks = db.load_chunks(connection, table=table)  # the chunks that have vectors
+            # the chunks that have vectors
+            chunks = db.load_chunks(connection, jurisdiction=jurisdiction.code, table=table)
             if not chunks:
-                raise db.DatabaseError("the database has no chunks: run `uv run csrag index` first")
+                raise db.DatabaseError(
+                    f"the database has no {jurisdiction.code} chunks: run `uv run csrag index"
+                    + (
+                        ""
+                        if jurisdiction.code == US.code
+                        else f" --jurisdiction {jurisdiction.name}"
+                    )
+                    + "` first"
+                )
             embedder = make_embedder()
         else:
-            chunks = build_chunks(load_sections(directory, date))
-        index = Index(chunks)
+            chunks = jurisdiction.chunks(directory, date)
+        index = jurisdiction.index(chunks)
         reranker = make_reranker() if "rerank" in modes else None
-        retrievers = make_retrievers(modes, index, connection, embedder, table, reranker)
+        retrievers = make_retrievers(
+            modes, index, connection, embedder, table, reranker, jurisdiction.code
+        )
         ranks = {mode: rank_questions(questions, retrievers[mode], depth) for mode in modes}
     except (EvalSetError, db.DatabaseError, EmbeddingError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -965,10 +989,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "index":
         return run_index(args.date, args.directory, JURISDICTIONS[args.jurisdiction])
     if args.command == "eval-check":
-        return run_eval_check(args.file, args.date, args.directory)
+        return run_eval_check(
+            args.file, args.date, args.directory, JURISDICTIONS[args.jurisdiction]
+        )
     if args.command == "eval-retrieval":
         return run_eval_retrieval(
-            args.file, args.split, args.final, args.modes, args.depth, args.date, args.directory
+            args.file,
+            args.split,
+            args.final,
+            args.modes,
+            args.depth,
+            args.date,
+            args.directory,
+            JURISDICTIONS[args.jurisdiction],
         )
     if args.command == "eval-answers":
         return run_eval_answers(

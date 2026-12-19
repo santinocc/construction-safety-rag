@@ -171,3 +171,20 @@ def test_the_sections_command_lists_the_japanese_articles(
     assert code == 0
     assert out.count("\n") == 78
     assert "第518条  作業床の設置等" in out
+
+
+def test_a_caption_does_not_carry_into_the_next_sub_section_which_gives_its_title() -> None:
+    xml = (Path(__file__).parent / "data" / "law_subsections.xml").read_text(encoding="utf-8")
+
+    found = parse_slice(law_xml(answer_json(xml)))
+
+    assert [(section.id, section.heading) for section in found] == [
+        ("第568条", "つり足場の点検"),
+        ("第569条", "丸太足場"),
+    ]
+
+
+def test_article_569_of_the_saved_law_is_about_log_scaffolds() -> None:
+    article = next(section for section in load_sections() if section.id == "第569条")
+
+    assert article.heading == "丸太足場"

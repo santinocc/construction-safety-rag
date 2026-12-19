@@ -158,8 +158,10 @@ def read_article(article: ET.Element, subpart: str, heading: str) -> Section | N
 def parse_slice(root: ET.Element) -> list[Section]:
     """The articles of the parts in SLICE, in the order of the law.
 
-    An article without a caption takes the caption of the article before it, as Japanese laws
-    write one caption for a run of articles. Deleted articles are left out.
+    An article without a caption takes the caption of the article before it in the same 款
+    (sub-section), as Japanese laws write one caption for a run of articles; the first article of
+    a 款 without a caption takes the title of the 款 (第三款　丸太足場 gives 丸太足場). Deleted
+    articles are left out.
     """
     sections: list[Section] = []
     wanted = {(chapter, section): name for chapter, section, name in SLICE}
@@ -171,14 +173,17 @@ def parse_slice(root: ET.Element) -> list[Section]:
                 name = wanted.get((chapter.get("Num", ""), section.get("Num", "")))
                 if name is None:
                     continue
-                heading = ""
-                for article in section.iter("Article"):
-                    caption = article.find("ArticleCaption")
-                    if caption is not None:
-                        heading = _plain(caption).strip("（）()")
-                    found = read_article(article, name, heading)
-                    if found is not None:
-                        sections.append(found)
+                groups = section.findall("Subsection") or [section]
+                for group in groups:
+                    title = group.find("SubsectionTitle")
+                    heading = _plain(title).split("　", 1)[-1] if title is not None else ""
+                    for article in group.iter("Article"):
+                        caption = article.find("ArticleCaption")
+                        if caption is not None:
+                            heading = _plain(caption).strip("（）()")
+                        found = read_article(article, name, heading)
+                        if found is not None:
+                            sections.append(found)
     return sections
 
 

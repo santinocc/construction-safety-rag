@@ -38,12 +38,12 @@ Stage 5 (the full evaluation):
 Stage 6 (the agent, in progress):
 
 - [x] `csrag agent`: the model searches the rules with tools (`search_rules`, `open_section`) and finishes by calling `answer`; it remembers the last turns of the conversation. Every citation must come from a section a tool showed (see "The agent")
-- [x] 15 cases (10 `dev`, 5 `test`, six of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
+- [x] 19 cases (13 `dev`, 6 `test`, six of them with a second turn that needs the first), `csrag eval-agent` to run them with a budget, a cache and a trace, `csrag eval-agent-report` to print a run again for free, and `--compare` to ask the same turns with the plain pipeline
 - [x] measured on the `dev` cases with two models, and compared with the plain pipeline
 
 Not done yet:
 
-- [ ] Stage 6, the rest: the tool `build_checklist` is not built; `ask_user` is built but the model did not use it on the `dev` cases (see "Asking the user"), and listing the cases when a question is ambiguous is only measured on 2 turns
+- [ ] Stage 6, the rest: the model did not use `ask_user` on the `dev` cases, and it asked once on a `test` case where the scoring wanted every case (see "Asking the user"); listing the cases is measured on 4 turns only; checklists are measured on 4 turns (see "Checklists")
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
 - [ ] Stage 7: Spanish answers, then a Japanese jurisdiction
 
@@ -316,7 +316,29 @@ I wrote 3 cases for it (2 `dev`, 1 `test`), each checked against the text, and r
 - **The agent never asked.** On the 2 turns that were written as "it must ask" (the height of the top rail; how often to inspect fall protection) it answered at once, citing the sections. It never asked on the other 12 turns either (0/14 asks in the whole run, 0%-22%), so it did not over-ask, but it did not use the tool where it was meant to.
 - **It listed some of the cases, not all.** For the top rail it gave 2 of the 3 heights (guardrail 42 in, scaffold 38-45 in; it left out stairs, 36 in). For the inspection it gave all 3 systems (before each use, and once a week for safety nets); after the reply "I don't know" it gave only "before each use" and dropped the nets.
 - **I changed the scoring after seeing this.** The cases were first written as "the agent must ask". Because it never asked, I re-scored the 2 `dev` cases (and the `test` one, which nobody has read) as "the agent must give every case" (key facts and sections of every case), from the same trace, with no new calls. That is a choice made after seeing the result, so read it as a description of what happened, not as a test: 2 turns, and they were looked at. The `ask = true` field of the cases and the `asked` lines of the report still exist, and no case uses them now. With that scoring, the `dev` run is 12/14 turns without behaviour problems (60%-96%), every key fact found on 7/12 covered turns (32%-81%) and every expected section cited on 7/12 (32%-81%).
-- **Not measured:** the `test` case (`load-ask`, now scored as "give both cases") has not been read; a prompt that makes the model ask, or one that asks it to list every case, has not been tried, because each try costs about 40 calls of the daily allowance; and the plain pipeline was not compared on these turns again.
+- **Then the `test` case, read once** (`load-ask`, "how many times the intended load does it have to hold?"): this time the agent did ask ("are you asking about scaffolds, fall protection, excavations or ladders?"). It is the only ask in all the runs. The scoring had been fixed as "give both cases" before the case was read, so it counts as a problem ("asked instead of answering"), and I left it so. After the reply "I mean the rope of a suspension scaffold" it answered 6 times, citing `1926.451(a)(4)`; the case expected `1926.451(a)(3)`, and the text has the same rule in both, so that miss comes from how I wrote the case.
+- **Not measured:** a prompt that makes the model ask, or one that asks it to list every case, has not been tried, because each try costs about 40 calls of the daily allowance; and the plain pipeline was not compared on these turns.
+
+### Checklists
+
+The tool `build_checklist` ends a turn with a title and at most 8 items, each one a line of the text and the label of the section it comes from. The code checks every item: an item with no citation, or one that cites a section no tool showed, stays in the list and is marked, and the report counts them. It is judged by the same checks as an answer (key facts, expected sections), and a checklist for a topic the text does not cover must be a refusal, like any answer.
+
+Run once on 120b: 3 `dev` turns, and 1 `test` turn read once (the same run as `load-ask`).
+
+| | `dev` (3 turns) | `test` (1 turn) |
+|---|---|---|
+| built a checklist when asked | 2/2 | 1/1 |
+| built a checklist when not asked | 0/1 | 0/2 |
+| items with a problem | 4/16 (10%-49%) | 0/8 (0%-32%) |
+| every key fact found | 1/2 | 0/1 |
+| every expected section cited | 0/2 | 0/1 (2 of 4 sections) |
+
+With so few turns these numbers show behaviour, not a rate. What happened:
+
+- **A topic the text does not cover was refused.** For "a checklist for entering a confined space" the agent searched twice and said the text has no such rules, although subpart P has rules about hazardous atmospheres in excavations. That was the case written to see whether a new tool would make the agent stop refusing.
+- **The flagged items were not wrong content.** The 4 flagged `dev` items cite `1926.652(e)(2)(i)`, `(e)(2)(ii)`, `(a)(1)(i)` and `(a)(1)(ii)`, which are real paragraphs inside sections the tool showed as `1926.652(e)(2)` and `1926.652(a)(1)`. The check calls a citation longer than the shown label "not found" (the same rule as for answers), so they count as problems. I kept the rule: accepting longer labels would also accept an invented one.
+- **The checklists were shallow and sometimes off the topic.** The agent searched once and built the list from what that search showed. The trench list missed the 25-foot way out, the 2 feet for stored materials and the daily inspection (1 of 4 expected sections cited). The portable ladder list started right (3 feet above the landing) and then cited the scaffold ladder section for 4 items ("so it does not tip the scaffold"); every citation was a shown section, so the check could not see it. The scaffold list (`test`) was mostly about guardrails and did not give the 10 feet or the 2 feet (2 of 4 sections, 0 of 2 key facts).
+- **What is not done:** nothing makes the agent search once for each topic of a checklist; I did not try it, to keep the daily allowance.
 
 ## Requirements
 

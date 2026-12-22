@@ -14,6 +14,7 @@ from construction_safety_rag.llm import (
     ChatReply,
     GroqClient,
     LLMError,
+    RateLimited,
     ToolCall,
     groq_from_env,
 )
@@ -440,3 +441,23 @@ def test_a_chat_retries_when_there_are_too_many_requests() -> None:
 
     assert client.chat([{"role": "user", "content": "hi"}], TOOLS).content == "ok"
     assert waits == [2.0]
+
+
+def test_a_rate_limit_error_says_how_long_to_wait_and_is_still_an_llm_error() -> None:
+    client, _ = client_for([httpx.Response(429, headers={"retry-after": "3600"})])
+
+    with pytest.raises(RateLimited) as caught:
+        client.complete("s", "u", SCHEMA)
+
+    assert isinstance(caught.value, LLMError)
+    assert caught.value.wait == 3600.0
+    assert "3600 seconds" in str(caught.value)
+
+
+def test_other_errors_are_not_rate_limit_errors() -> None:
+    client, _ = client_for([httpx.Response(401, json={"error": {"message": "bad key"}})])
+
+    with pytest.raises(LLMError) as caught:
+        client.complete("s", "u", SCHEMA)
+
+    assert not isinstance(caught.value, RateLimited)

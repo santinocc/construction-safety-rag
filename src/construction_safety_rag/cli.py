@@ -327,6 +327,16 @@ def build_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--directory", type=Path, default=Path("data/ecfr"), help="where the text was saved"
     )
+    serve = commands.add_parser(
+        "serve",
+        help="run the web API that the chat in construction-safety-web calls (needs the database)",
+    )
+    serve.add_argument(
+        "--host", default="127.0.0.1", help="the address to listen on (default: %(default)s)"
+    )
+    serve.add_argument(
+        "--port", type=int, default=8000, help="the port to listen on (default: %(default)s)"
+    )
     agent_eval = commands.add_parser(
         "eval-agent",
         help="run the agent cases and report how it behaved (uses the free tier of Groq)",
@@ -1051,6 +1061,21 @@ def run_agent_chat(
     return 2 if problems else 0
 
 
+def run_serve(host: str, port: int) -> int:
+    """Runs the web API (see api.py). The models load first, so the first request is not slow."""
+    import uvicorn
+
+    from construction_safety_rag.api import build_assistant, create_app
+
+    try:
+        assistant = build_assistant()
+    except (LLMError, db.DatabaseError, EmbeddingError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    uvicorn.run(create_app(assistant), host=host, port=port)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs the command line and returns the exit code (0 means it went well)."""
     parser = build_parser()
@@ -1114,6 +1139,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             JURISDICTIONS[args.jurisdiction],
             args.language,
         )
+    if args.command == "serve":
+        return run_serve(args.host, args.port)
     if args.command == "agent":
         return run_agent_chat(
             args.question,

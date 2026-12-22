@@ -52,6 +52,7 @@ Not done yet:
 
 - [ ] Stage 6, the rest: the model did not use `ask_user` on the `dev` cases, and it asked once on a `test` case where the scoring wanted every case (see "Asking the user"); listing the cases is measured on 4 turns only; checklists are measured on 4 turns (see "Checklists")
 - [ ] An LLM judge and a readability score of the answers (listed in the plan, not done)
+- [x] a small web API over all of this, `csrag serve` (see "Web API"), so that a chat page can use the assistant; the page itself is a separate project
 - [ ] Stage 7, the rest: the agent on the Japanese rules and in Spanish; a native speaker's review of the Japanese questions; more of the Japanese rulebook
 
 ## The data
@@ -431,6 +432,41 @@ What changed between the two languages:
 - **On `test`, Spanish did a little better than English,** which is noise at this size. "Can I make the scaffold platform narrower?" was refused in English and answered in Spanish, but the Spanish answer talks about the gaps between planks, not the 18-inch minimum width. The ambiguous question gave only the 6-foot rule in both languages. The `rerank` gate stopped the "personal fine" question in English but not in Spanish (the model refused it).
 
 Read these numbers with care: 4 to 8 questions per cell give wide intervals; the English column is part of runs made before, with the same settings; and the Spanish checks look for numbers, not for how natural the Spanish is.
+
+## Web API
+
+```sh
+docker compose up -d --wait
+uv sync --group embeddings
+uv run csrag serve        # http://127.0.0.1:8000 (docs at /api/docs); needs the key in .env and `csrag index` for both rule sets
+```
+
+`csrag serve` starts a small FastAPI app (`src/construction_safety_rag/api.py`) for a chat page: the chat lives in its own repository, [construction-safety-web](https://github.com/santinocc/construction-safety-web), which is just started. The app has one real endpoint, `POST /api/ask`, and `GET /api/health`.
+
+```json
+{"question": "How high must the top rail be?", "language": "en", "history": []}
+```
+
+The reply has `outcome`, `language`, `text`, `citations`, `problems`, `checklist`, `retry_after_s` and `history`. The `outcome` is what a page needs to decide what to show, and it comes from what the pipeline already reports, with no extra model call:
+
+| `outcome` | When |
+|---|---|
+| `answered` | the model answered; `problems` is not empty when a citation could not be checked, and a page should say so |
+| `not_covered` | the checks or the model refused: the rules I have do not cover the question |
+| `ask_user` | the agent asks a question (`text`); send `history` back with the reply |
+| `checklist` | the agent built a checklist (`checklist` has its items, each with its section) |
+| `rate_limited` | Groq's limit was reached; `retry_after_s` says how long to wait |
+| `error` | the agent gave up, the model's answer could not be read, or the search is not available |
+
+Every outcome is an HTTP 200, so a page reads one shape; only an invalid request (an empty or too long question, an unknown language) is a 422. The language chooses the pipeline, as on the command line:
+
+- `en`: the agent on the US rules, so `ask_user` and `checklist` only happen here. `history` carries the last 4 turns (the page sends back what it got).
+- `es`: the plain pipeline on the US rules, with the translation and the answer in Spanish (see "Spanish questions").
+- `ja`: the plain pipeline on Japan's rules (see "Japanese rules").
+
+Limits, on purpose: it is for running on your own computer, not for the internet. It listens on 127.0.0.1, only the Vite dev server (`http://localhost:5173`) may call it from a browser (change it with `CSRAG_CORS_ORIGINS`), it has no login and no limit of its own, and it answers one request at a time because the search models and the database connection are shared. The Groq key stays on the server and is never sent to the page. Both the agent and the plain pipeline check citations, not numbers: in a hand run, an English answer said a top rail must be "between 38 and 45 inches" (42 plus or minus 3 is 39 to 45) and cited the right section.
+
+Tests (34 for the API and its command, 2 for the rate-limit error, all with fake models) cover each outcome, the invalid requests, the rate limit, the browser origins and the command. By hand I asked five questions in the three languages (about a dozen Groq calls): English, Spanish and Japanese answers came back with their citations checked, and an off-topic question was refused. That is a check that it works, not a measurement. The agent asked a question back in none of them; in all the evaluation runs it asked once (see "Asking the user"), so `ask_user` is rare.
 
 ## Requirements
 

@@ -32,6 +32,18 @@ class LLMError(Exception):
     """Something went wrong talking to the model. The message is safe to show to the user."""
 
 
+class RateLimited(LLMError):
+    """Groq's "too many requests" limit was reached and waiting is not worth it.
+
+    `wait` is how many seconds Groq asked us to wait. A web page can show it ("try again in 58
+    seconds") and give the avatar a tired look, which it could not do with a plain LLMError.
+    """
+
+    def __init__(self, message: str, wait: float) -> None:
+        super().__init__(message)
+        self.wait = wait
+
+
 class BadToolCall(LLMError):
     """The model wrote a tool call that Groq could not read (its arguments were not valid JSON).
 
@@ -216,7 +228,9 @@ class GroqClient:
                 break
             wait = _wait_seconds(response)
             if wait > MAX_WAIT or attempt == MAX_RETRIES:
-                raise LLMError(f"Groq's rate limit is reached: try again in {wait:.0f} seconds")
+                raise RateLimited(
+                    f"Groq's rate limit is reached: try again in {wait:.0f} seconds", wait
+                )
             self.sleep(wait)
         if response.status_code == 401:
             raise LLMError("Groq refused the key (401): it may be wrong or expired")

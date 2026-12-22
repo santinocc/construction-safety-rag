@@ -9,6 +9,9 @@ dependencies = [
     "httpx==0.28.1",
     "psycopg[binary]==3.3.9",
     "pgvector==0.5.1",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
+    "starlette==1.10.0",
 ]
 
 # `uv run csrag ...` runs the main() function of the cli module.
@@ -49,7 +52,7 @@ build-backend = "uv_build"
 
 [tool.uv]
 # Nothing released after this date is installed: every library is at least two weeks old.
-exclude-newer = "2026-11-29T00:00:00Z"
+exclude-newer = "2026-12-08T00:00:00Z"
 # langchain-postgres 0.0.19 asks for pgvector below 0.4, but the program needs 0.5.1 (the `Vector` import).
 # Forced here for the comparison; the tests and the real search show it works.
 override-dependencies = ["pgvector==0.5.1"]
